@@ -73,6 +73,9 @@ Key choices and why they were made.
   time, and each doctor sees only the visits that were theirs (least privilege).
 - **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion
   of an audit entry, even from a bug or a manual query.
+- **Shared columns defined once**: every table gets the same `id` and creation time (plus last-update time where
+  rows can change). All times are stored with their time zone, so appointments never shift by hours between
+  Pakistan time and UTC servers.
 - **A separate test database** in the same Postgres server. Tests run against real Postgres rules, and each
   test's changes are undone afterwards.
 - **Connection pool with timeouts.** A slow or sleeping database gives a quick, clean error instead of a hung
