@@ -3,15 +3,17 @@
 import os
 
 import pytest
+from cryptography.fernet import Fernet
 
 from app.config import Settings, get_settings
+from app.security.encryption import get_fernet
 
 FAKE_ENV = {
     "APP_ENV": "development",
     "FRONTEND_ORIGIN": "http://frontend.test",
     "JWT_SECRET": "fake-jwt-secret-for-tests-0123456789abcdef",
     "JWT_EXPIRE_MINUTES": "15",
-    "ENCRYPTION_KEY": "fake-encryption-key-for-tests",
+    "ENCRYPTION_KEY": Fernet.generate_key().decode(),  # new random key each test run
     "DATABASE_URL": "postgresql+psycopg://fake:fake@db.test:5432/fake",
     "REDIS_URL": "redis://:fake@redis.test:6379/0",
 }
@@ -32,5 +34,7 @@ use_only_fake_settings()
 def fresh_settings():
     """Make every test read the settings again, so changes in one test never leak into another."""
     get_settings.cache_clear()
+    get_fernet.cache_clear()
     yield
     get_settings.cache_clear()
+    get_fernet.cache_clear()

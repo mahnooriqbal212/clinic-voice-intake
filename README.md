@@ -69,6 +69,7 @@ Key choices and why they were made.
 - **Field-level encryption (Fernet)** on the most sensitive columns: patient phone, date of birth, intake
   transcript and medical summary. A leaked backup or database dump shows only scrambled text. Patient names
   stay readable so reception can search by name. Passwords are hashed (one-way), never encrypted.
+  Fernet also detects any change to stored text, and the app refuses to start without a valid key.
 - **The doctor link lives on each appointment**, not on the patient. A patient can see different doctors over
   time, and each doctor sees only the visits that were theirs (least privilege).
 - **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion

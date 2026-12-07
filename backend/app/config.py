@@ -4,6 +4,7 @@ from enum import StrEnum
 from functools import lru_cache
 from typing import Self
 
+from cryptography.fernet import Fernet
 from pydantic import PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -59,6 +60,16 @@ class Settings(BaseSettings):
     def remove_trailing_slash(cls, origin: str) -> str:
         """Browsers send the origin without a trailing slash, so store it the same way."""
         return origin.rstrip("/")
+
+    @field_validator("encryption_key")
+    @classmethod
+    def check_fernet_key(cls, key: SecretStr) -> SecretStr:
+        """Refuse a key Fernet cannot use, so the app stops at startup instead of failing on the first save."""
+        try:
+            Fernet(key.get_secret_value())
+        except ValueError:
+            raise ValueError("encryption_key must be a valid Fernet key (32 url-safe base64-encoded bytes)") from None
+        return key
 
     def find_placeholder_secrets(self) -> list[str]:
         """Return the names of secrets that still contain the placeholder text."""

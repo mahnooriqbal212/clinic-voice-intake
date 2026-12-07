@@ -48,16 +48,24 @@ def test_invalid_setting_error_never_shows_values(monkeypatch):
 
 
 def test_development_allows_placeholder_secrets(monkeypatch):
-    set_env(monkeypatch, jwt_secret=PLACEHOLDER, encryption_key=PLACEHOLDER)
+    set_env(monkeypatch, jwt_secret=PLACEHOLDER)
     assert Settings().app_env == AppEnv.DEVELOPMENT
 
 
-@pytest.mark.parametrize("secret_name", ["encryption_key", "database_url", "redis_url"])
+@pytest.mark.parametrize("secret_name", ["database_url", "redis_url"])
 def test_production_rejects_placeholder_secrets(monkeypatch, secret_name):
     set_env(monkeypatch, app_env="production", jwt_secret=STRONG_JWT_SECRET)
     set_env(monkeypatch, **{secret_name: f"something-{PLACEHOLDER}-inside"})
     with pytest.raises(ValidationError, match=f"{secret_name} still contains"):
         Settings()
+
+
+@pytest.mark.parametrize("bad_key", [PLACEHOLDER, "too-short", "x" * 44])
+def test_invalid_encryption_key_is_rejected(monkeypatch, bad_key):
+    set_env(monkeypatch, encryption_key=bad_key)
+    with pytest.raises(ValidationError, match="encryption_key must be a valid Fernet key") as error:
+        Settings()
+    assert bad_key not in str(error.value)
 
 
 def test_production_rejects_short_jwt_secret(monkeypatch):
