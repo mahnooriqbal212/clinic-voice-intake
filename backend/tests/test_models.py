@@ -1,7 +1,8 @@
 """Tests for the table definitions as a whole: encryption, foreign keys and database rules."""
 
-from sqlalchemy import CheckConstraint, Text
+from sqlalchemy import CheckConstraint, String, Text
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import ExcludeConstraint
 
 import app.db.models  # noqa: F401  (registers every table)
 from app.db.base import Base
@@ -13,6 +14,7 @@ APPROVED_ENCRYPTED_COLUMNS = {
     "patients.phone",
     "patients.date_of_birth",
     "intake_sessions.transcript",
+    "summaries.ai_draft",
     "summaries.content",
 }
 
@@ -67,3 +69,24 @@ def test_audit_log_rows_are_never_updated_and_hold_no_free_text():
 def test_audit_action_is_plain_text_so_new_actions_need_no_migration():
     action_type = AuditLog.__table__.c.action.type
     assert str(action_type.compile(dialect=postgresql.dialect())) == "VARCHAR(50)"
+
+
+def test_appointments_have_an_end_time_and_no_overlap_rule():
+    appointments = TABLES["appointments"]
+    assert appointments.c.ends_at.nullable is False
+    assert "ck_appointments_ends_after_start" in check_names("appointments")
+    excludes = [c.name for c in appointments.constraints if isinstance(c, ExcludeConstraint)]
+    assert excludes == ["ex_appointments_no_overlap"]
+
+
+def test_ai_model_is_readable_and_required():
+    ai_model = TABLES["summaries"].c.ai_model
+    assert isinstance(ai_model.type, String) and ai_model.nullable is False
+
+
+def test_intake_keeps_only_a_unique_token_hash_and_an_expiry():
+    intakes = TABLES["intake_sessions"]
+    assert intakes.c.token_hash.unique and intakes.c.token_hash.nullable is False
+    assert intakes.c.token_expires_at.nullable is False
+    assert "token" not in intakes.c  # never the raw token
+    assert "ck_intake_sessions_token_hash_is_sha256_hex" in check_names("intake_sessions")

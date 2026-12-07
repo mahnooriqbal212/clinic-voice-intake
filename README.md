@@ -67,7 +67,8 @@ Key choices and why they were made.
 - **UUID ids** in every table that appears in URLs. They can't be guessed and don't reveal how many patients
   exist. The audit log uses a simple counting id.
 - **Field-level encryption (Fernet)** on the most sensitive columns: patient phone, date of birth, intake
-  transcript and medical summary. A leaked backup or database dump shows only scrambled text. Patient names
+  transcript, the AI's draft summary and the doctor's edited summary. A leaked backup or database dump shows
+  only scrambled text. Patient names
   stay readable so reception can search by name. Passwords are hashed (one-way), never encrypted.
   Fernet also detects any change to stored text, and the app refuses to start without a valid key.
 - **Staff roles enforced by the database**: a role can only be admin, doctor or receptionist, and emails
@@ -78,13 +79,22 @@ Key choices and why they were made.
 - **Key safety rules live in the database, not only in code.** An intake can't start without recorded
   consent, a summary can't be marked approved without the approving doctor and time, nothing linked to a
   patient can be deleted, and each appointment has at most one intake and each intake one summary.
+- **An appointment's doctor must be an active doctor**, checked twice: by the app (with a friendly "Please choose
+  a doctor.") and by a database trigger, so even a bug can't book a receptionist or a disabled doctor.
+- **No double-booking**: a Postgres exclusion constraint refuses two overlapping appointments for the same
+  doctor (cancelled ones don't count; back-to-back slots are fine). Each visit stores its own end time.
+- **The AI's original draft is kept, unchanged, next to the doctor's edited version**, along with the model
+  that wrote it. A trigger makes the draft impossible to change, so AI vs doctor can be compared fairly.
+- **Patient links store only a hash.** Each link carries a random 256-bit token. The database keeps only its
+  SHA-256 hash (a format rule refuses anything else), and the link works for 24 hours or until the intake
+  is completed. Generating a new link cancels the old one.
 - **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion
-  of an audit entry, even from a bug or a manual query. The log has no free-text field, so medical details
+  of an audit entry (and clearing the whole table), even from a bug or a manual query. The log has no free-text field, so medical details
   can never end up in it.
 - **Shared columns defined once**: every table gets the same `id` and creation time (plus last-update time where
   rows can change). All times are stored with their time zone, so appointments never shift by hours between
   Pakistan time and UTC servers.
-- **A separate test database** in the same Postgres server. Tests run against real Postgres rules, and each
+- **A separate test database** in the same Postgres server (`clinic_test`; the tests refuse any other). Tests run against real Postgres rules, and each
   test's changes are undone afterwards.
 - **Connection pool with timeouts.** A slow or sleeping database gives a quick, clean error instead of a hung
   request. Query values are never written to logs.

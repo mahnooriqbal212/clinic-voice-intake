@@ -1,0 +1,185 @@
+"""The database itself refuses unsafe data. Runs against the real clinic_test Postgres database."""
+
+from datetime import timedelta
+
+import pytest
+from psycopg import errors
+from sqlalchemy import text
+
+from app.db.ddl import DOCTOR_CHECK_NAME
+from app.db.models import AppointmentStatus, SummaryStatus, UserRole
+from tests.db_rows import (
+    VISIT_START,
+    add_appointment,
+    add_intake,
+    add_patient,
+    add_summary,
+    add_user,
+    add_visit,
+    refused,
+)
+
+pytestmark = pytest.mark.anyio
+
+
+# --- The appointment's doctor must be an active doctor ---
+
+
+async def test_appointment_with_an_active_doctor_is_saved(db):
+    _, _, appointment = await add_visit(db)
+    assert appointment.status == AppointmentStatus.SCHEDULED
+
+
+@pytest.mark.parametrize(
+    ("role", "is_active"), [(UserRole.RECEPTIONIST, True), (UserRole.ADMIN, True), (UserRole.DOCTOR, False)]
+)
+async def test_only_an_active_doctor_can_be_the_appointment_doctor(db, role, is_active):
+    receptionist = await add_user(db, UserRole.RECEPTIONIST)
+    patient = await add_patient(db, created_by=receptionist)
+    not_allowed = await add_user(db, role, is_active)
+    error = await refused(db, lambda: add_appointment(db, patient, not_allowed))
+    assert isinstance(error, errors.CheckViolation)
+    assert error.diag.constraint_name == DOCTOR_CHECK_NAME
+
+
+async def test_doctor_cannot_be_changed_to_a_receptionist(db):
+    _, _, appointment = await add_visit(db)
+    receptionist = await add_user(db, UserRole.RECEPTIONIST)
+    error = await refused(
+        db,
+        lambda: db.execute(
+            text("UPDATE appointments SET doctor_id = :user WHERE id = :id"),
+            {"user": receptionist.id, "id": appointment.id},
+        ),
+    )
+    assert error.diag.constraint_name == DOCTOR_CHECK_NAME
+
+
+async def test_old_appointments_stay_valid_after_the_doctor_is_disabled(db):
+    doctor, _, appointment = await add_visit(db)
+    await db.execute(text("UPDATE users SET is_active = false WHERE id = :id"), {"id": doctor.id})
+    await db.execute(text("UPDATE appointments SET status = 'completed' WHERE id = :id"), {"id": appointment.id})
+
+
+# --- A doctor can never be double-booked ---
+
+
+async def test_overlapping_appointment_for_the_same_doctor_is_refused(db):
+    doctor, patient, _ = await add_visit(db)  # 10:00-10:15
+    error = await refused(db, lambda: add_appointment(db, patient, doctor, VISIT_START + timedelta(minutes=10)))
+    assert isinstance(error, errors.ExclusionViolation)
+
+
+async def test_back_to_back_appointments_are_allowed(db):
+    doctor, patient, _ = await add_visit(db)  # 10:00-10:15
+    await add_appointment(db, patient, doctor, VISIT_START + timedelta(minutes=15))  # 10:15-10:30
+
+
+async def test_cancelled_appointments_free_their_time(db):
+    doctor, patient, appointment = await add_visit(db)
+    appointment.status = AppointmentStatus.CANCELLED
+    await db.flush()
+    await add_appointment(db, patient, doctor, VISIT_START)
+
+
+async def test_other_doctors_can_see_patients_at_the_same_time(db):
+    _, patient, _ = await add_visit(db)
+    await add_appointment(db, patient, await add_user(db), VISIT_START)
+
+
+@pytest.mark.parametrize("minutes", [0, -15, 241])
+async def test_appointment_length_must_be_positive_and_within_limit(db, minutes):
+    doctor = await add_user(db)
+    patient = await add_patient(db, created_by=doctor)
+    error = await refused(db, lambda: add_appointment(db, patient, doctor, minutes=minutes))
+    assert isinstance(error, errors.CheckViolation)
+
+
+# --- Intake: consent first, and only a hash of the link token ---
+
+
+async def test_intake_cannot_start_without_consent(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE intake_sessions SET status = 'in_progress' WHERE id = :id"), {"id": intake.id})
+    )
+    assert "consent_before_start" in error.diag.constraint_name
+
+
+async def test_a_raw_token_can_never_be_stored(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db,
+        lambda: db.execute(
+            text("UPDATE intake_sessions SET token_hash = :raw WHERE id = :id"),
+            {"raw": "Xy3_-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUV"[:64], "id": intake.id},
+        ),
+    )
+    assert "token_hash_is_sha256_hex" in error.diag.constraint_name
+
+
+async def test_two_intakes_cannot_share_a_token(db):
+    doctor, patient, first = await add_visit(db)
+    second = await add_appointment(db, patient, doctor, VISIT_START + timedelta(hours=1))
+    first_intake = await add_intake(db, first)
+    second_intake = await add_intake(db, second)
+    error = await refused(
+        db,
+        lambda: db.execute(
+            text("UPDATE intake_sessions SET token_hash = :hash WHERE id = :id"),
+            {"hash": first_intake.token_hash, "id": second_intake.id},
+        ),
+    )
+    assert isinstance(error, errors.UniqueViolation)
+
+
+# --- Summary: AI draft frozen, approval needs a doctor ---
+
+
+async def test_doctor_can_edit_and_approve_while_ai_draft_stays(db):
+    doctor, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    summary.content = {**summary.content, "duration": "3 days"}
+    summary.status = SummaryStatus.APPROVED
+    summary.approved_by_id = doctor.id
+    summary.approved_at = VISIT_START
+    await db.flush()
+    assert summary.ai_draft["duration"] == "2 days"
+
+
+@pytest.mark.parametrize("column", ["ai_draft", "ai_model"])
+async def test_ai_draft_and_model_can_never_change(db, column):
+    _, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    error = await refused(
+        db, lambda: db.execute(text(f"UPDATE summaries SET {column} = 'changed' WHERE id = :id"), {"id": summary.id})
+    )
+    assert isinstance(error, errors.RaiseException)
+
+
+async def test_summary_cannot_be_approved_without_a_doctor(db):
+    _, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE summaries SET status = 'approved' WHERE id = :id"), {"id": summary.id})
+    )
+    assert "approval_has_doctor_and_time" in error.diag.constraint_name
+
+
+# --- Audit log: rows are only ever added ---
+
+
+async def add_audit_entry(db) -> None:
+    await db.execute(text("INSERT INTO audit_logs (actor_role, action) VALUES ('system', 'logout')"))
+
+
+@pytest.mark.parametrize(
+    "statement", ["UPDATE audit_logs SET action = 'login_failed'", "DELETE FROM audit_logs", "TRUNCATE audit_logs"]
+)
+async def test_audit_log_entries_can_never_be_changed_or_removed(db, statement):
+    await add_audit_entry(db)
+    error = await refused(db, lambda: db.execute(text(statement)))
+    assert isinstance(error, errors.RaiseException)
+    assert "append-only" in str(error)

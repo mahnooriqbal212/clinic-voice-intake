@@ -1,0 +1,98 @@
+"""Small helpers that add synthetic rows to the test database."""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import (
+    Appointment,
+    AppointmentStatus,
+    IntakeSession,
+    Patient,
+    Summary,
+    User,
+    UserRole,
+)
+from app.security.patient_tokens import new_intake_token
+
+VISIT_START = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+AI_DRAFT = {"chief_complaint": "Headache", "duration": "2 days"}
+
+
+async def add_user(db: AsyncSession, role: UserRole = UserRole.DOCTOR, is_active: bool = True) -> User:
+    user = User(
+        email=f"{uuid.uuid4().hex[:8]}@clinic.test",
+        password_hash="not-a-real-hash",
+        full_name="Synthetic Staff",
+        role=role,
+        is_active=is_active,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+async def add_patient(db: AsyncSession, created_by: User) -> Patient:
+    patient = Patient(
+        full_name="Ayesha Khan", phone="0300-1234567", date_of_birth=date(1990, 5, 14), created_by_id=created_by.id
+    )
+    db.add(patient)
+    await db.flush()
+    return patient
+
+
+async def add_appointment(
+    db: AsyncSession,
+    patient: Patient,
+    doctor: User,
+    start: datetime = VISIT_START,
+    minutes: int = 15,
+    status: AppointmentStatus = AppointmentStatus.SCHEDULED,
+) -> Appointment:
+    appointment = Appointment(
+        patient_id=patient.id,
+        doctor_id=doctor.id,
+        scheduled_at=start,
+        ends_at=start + timedelta(minutes=minutes),
+        status=status,
+    )
+    db.add(appointment)
+    await db.flush()
+    return appointment
+
+
+async def add_intake(db: AsyncSession, appointment: Appointment) -> IntakeSession:
+    intake = IntakeSession(
+        appointment_id=appointment.id,
+        token_hash=new_intake_token().token_hash,
+        token_expires_at=VISIT_START + timedelta(hours=24),
+    )
+    db.add(intake)
+    await db.flush()
+    return intake
+
+
+async def add_summary(db: AsyncSession, intake: IntakeSession) -> Summary:
+    summary = Summary.from_ai_draft(intake.id, AI_DRAFT, ai_model="test-model")
+    db.add(summary)
+    await db.flush()
+    return summary
+
+
+async def add_visit(db: AsyncSession) -> tuple[User, Patient, Appointment]:
+    """An active doctor, a patient and one appointment between them."""
+    doctor = await add_user(db)
+    patient = await add_patient(db, created_by=doctor)
+    return doctor, patient, await add_appointment(db, patient, doctor)
+
+
+async def refused(db: AsyncSession, action: Callable[[], Awaitable[object]]) -> Exception:
+    """Run a database action that must be refused; undo it and return Postgres's error."""
+    with pytest.raises(DBAPIError) as caught:
+        async with db.begin_nested():  # a savepoint, so the test can continue after the refusal
+            await action()
+    return caught.value.orig

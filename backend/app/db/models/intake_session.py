@@ -1,16 +1,21 @@
-"""Intake sessions: the pre-visit conversation between a patient and the assistant."""
+"""Intake sessions: the pre-visit conversation between a patient and the assistant.
+
+The patient reaches a session through a temporary link. Only the SHA-256 hash of the link's token is stored,
+never the token itself, so a database leak gives nobody a working link.
+"""
 
 import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, ForeignKey, String
+from sqlalchemy import CHAR, CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.db.types import EncryptedJSON, JSONValue, db_enum
 
 LANGUAGE_CODE_MAX_LENGTH = 16  # short codes such as "en", "ur" or "ur-roman"
+TOKEN_HASH_LENGTH = 64  # a SHA-256 hash written as hex
 
 
 class IntakeStatus(StrEnum):
@@ -40,6 +45,8 @@ class IntakeSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             f"status != '{IntakeStatus.COMPLETED.value}' OR completed_at IS NOT NULL",
             name="completed_has_time",
         ),
+        # Only a lower-case hex SHA-256 hash fits, so a raw token can never be stored by mistake
+        CheckConstraint(f"token_hash ~ '^[0-9a-f]{{{TOKEN_HASH_LENGTH}}}$'", name="token_hash_is_sha256_hex"),
     )
 
     appointment_id: Mapped[uuid.UUID] = mapped_column(
@@ -50,6 +57,9 @@ class IntakeSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=IntakeStatus.PENDING,
         server_default=IntakeStatus.PENDING.value,
     )
+    # UNIQUE: each token opens exactly one intake, and the unique index makes the lookup instant
+    token_hash: Mapped[str] = mapped_column(CHAR(TOKEN_HASH_LENGTH), unique=True)
+    token_expires_at: Mapped[datetime]
     consent_given_at: Mapped[datetime | None]
     language: Mapped[str | None] = mapped_column(String(LANGUAGE_CODE_MAX_LENGTH))
     # List of conversation turns, for example [{"role": "assistant", "text": "..."}, ...]

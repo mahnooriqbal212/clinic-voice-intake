@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     jwt_expire_minutes: PositiveInt = 15
     encryption_key: SecretStr
 
+    # Clinic rules
+    appointment_default_minutes: PositiveInt = 15  # used when an appointment is booked without a length
+    intake_link_hours: PositiveInt = 24  # how long a patient's intake link works
+
     # Databases (these URLs contain passwords, so they are secrets too)
     database_url: SecretStr
     redis_url: SecretStr

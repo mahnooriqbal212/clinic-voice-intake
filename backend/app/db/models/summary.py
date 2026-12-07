@@ -1,14 +1,22 @@
-"""Summaries: the structured intake summary that a doctor reviews, edits and approves."""
+"""Summaries: the structured intake summary that a doctor reviews, edits and approves.
 
+ai_draft keeps the AI's original version and never changes (a trigger refuses updates, see app/db/ddl.py).
+content is the version the doctor edits and approves. Comparing the two shows what the doctor changed.
+"""
+
+import copy
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Self
 
-from sqlalchemy import CheckConstraint, ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.db.types import EncryptedJSON, JSONValue, db_enum
+
+AI_MODEL_MAX_LENGTH = 100
 
 
 class SummaryStatus(StrEnum):
@@ -19,7 +27,7 @@ class SummaryStatus(StrEnum):
 
 
 class Summary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """One summary per intake. The content is encrypted."""
+    """One summary per intake. ai_draft and content are encrypted."""
 
     __tablename__ = "summaries"
     __table_args__ = (
@@ -35,6 +43,8 @@ class Summary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("intake_sessions.id", ondelete="RESTRICT"), unique=True
     )
     # Structured fields, for example {"chief_complaint": "...", "duration": "...", "medicines": [...]}
+    ai_draft: Mapped[JSONValue] = mapped_column(EncryptedJSON())
+    ai_model: Mapped[str] = mapped_column(String(AI_MODEL_MAX_LENGTH))  # which model wrote ai_draft
     content: Mapped[JSONValue] = mapped_column(EncryptedJSON())
     status: Mapped[SummaryStatus] = mapped_column(
         db_enum(SummaryStatus, "summary_status"),
@@ -43,3 +53,13 @@ class Summary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     approved_at: Mapped[datetime | None]
+
+    @classmethod
+    def from_ai_draft(cls, intake_session_id: uuid.UUID, draft: JSONValue, ai_model: str) -> Self:
+        """Create a summary whose editable content starts as a separate copy of the AI draft."""
+        return cls(
+            intake_session_id=intake_session_id,
+            ai_draft=draft,
+            ai_model=ai_model,
+            content=copy.deepcopy(draft),  # a separate copy, so editing content never touches ai_draft
+        )
