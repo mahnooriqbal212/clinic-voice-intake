@@ -75,8 +75,12 @@ Key choices and why they were made.
   accounts are kept (never deleted) so their history stays complete.
 - **The doctor link lives on each appointment**, not on the patient. A patient can see different doctors over
   time, and each doctor sees only the visits that were theirs (least privilege).
+- **Key safety rules live in the database, not only in code.** An intake can't start without recorded
+  consent, a summary can't be marked approved without the approving doctor and time, nothing linked to a
+  patient can be deleted, and each appointment has at most one intake and each intake one summary.
 - **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion
-  of an audit entry, even from a bug or a manual query.
+  of an audit entry, even from a bug or a manual query. The log has no free-text field, so medical details
+  can never end up in it.
 - **Shared columns defined once**: every table gets the same `id` and creation time (plus last-update time where
   rows can change). All times are stored with their time zone, so appointments never shift by hours between
   Pakistan time and UTC servers.

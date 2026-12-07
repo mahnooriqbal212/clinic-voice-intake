@@ -1,0 +1,69 @@
+"""Tests for the table definitions as a whole: encryption, foreign keys and database rules."""
+
+from sqlalchemy import CheckConstraint, Text
+from sqlalchemy.dialects import postgresql
+
+import app.db.models  # noqa: F401  (registers every table)
+from app.db.base import Base
+from app.db.models import ActorRole, AuditLog, UserRole
+from app.db.types import EncryptedValue
+
+TABLES = Base.metadata.tables
+APPROVED_ENCRYPTED_COLUMNS = {
+    "patients.phone",
+    "patients.date_of_birth",
+    "intake_sessions.transcript",
+    "summaries.content",
+}
+
+
+def all_columns():
+    return [column for table in TABLES.values() for column in table.columns]
+
+
+def test_only_the_approved_columns_are_encrypted():
+    encrypted = {f"{c.table.name}.{c.name}" for c in all_columns() if isinstance(c.type, EncryptedValue)}
+    assert encrypted == APPROVED_ENCRYPTED_COLUMNS
+
+
+def test_every_table_exists():
+    assert set(TABLES) == {"users", "patients", "appointments", "intake_sessions", "summaries", "audit_logs"}
+
+
+def test_no_row_with_links_can_be_deleted():
+    foreign_keys = [fk for table in TABLES.values() for fk in table.foreign_keys]
+    assert foreign_keys
+    assert all(fk.ondelete == "RESTRICT" for fk in foreign_keys)
+
+
+def check_names(table_name: str) -> set[str]:
+    return {c.name for c in TABLES[table_name].constraints if isinstance(c, CheckConstraint)}
+
+
+def test_database_requires_consent_before_an_intake_starts():
+    assert "ck_intake_sessions_consent_before_start" in check_names("intake_sessions")
+
+
+def test_database_requires_a_doctor_and_time_for_approval():
+    assert "ck_summaries_approval_has_doctor_and_time" in check_names("summaries")
+
+
+def test_one_intake_per_appointment_and_one_summary_per_intake():
+    assert TABLES["intake_sessions"].c.appointment_id.unique
+    assert TABLES["summaries"].c.intake_session_id.unique
+
+
+def test_actor_roles_include_every_staff_role():
+    assert {role.value for role in UserRole} <= {role.value for role in ActorRole}
+
+
+def test_audit_log_rows_are_never_updated_and_hold_no_free_text():
+    columns = AuditLog.__table__.columns
+    assert "updated_at" not in columns
+    assert str(columns["id"].type.compile(dialect=postgresql.dialect())) == "BIGINT"
+    assert not any(isinstance(column.type, Text) for column in columns)
+
+
+def test_audit_action_is_plain_text_so_new_actions_need_no_migration():
+    action_type = AuditLog.__table__.c.action.type
+    assert str(action_type.compile(dialect=postgresql.dialect())) == "VARCHAR(50)"

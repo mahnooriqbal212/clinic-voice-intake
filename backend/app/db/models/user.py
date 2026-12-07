@@ -2,13 +2,13 @@
 
 from enum import StrEnum
 
-from sqlalchemy import Enum, String, true
+from sqlalchemy import String, true
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
-from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.db.base import NAME_MAX_LENGTH, Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.db.types import db_enum
 
 EMAIL_MAX_LENGTH = 254  # the longest valid email address
-NAME_MAX_LENGTH = 120
 PASSWORD_HASH_MAX_LENGTH = 255  # an argon2 or bcrypt hash fits easily
 
 
@@ -28,10 +28,7 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(EMAIL_MAX_LENGTH), unique=True)
     password_hash: Mapped[str] = mapped_column(String(PASSWORD_HASH_MAX_LENGTH))
     full_name: Mapped[str] = mapped_column(String(NAME_MAX_LENGTH))
-    role: Mapped[UserRole] = mapped_column(
-        # values_callable stores "doctor", not the Python name "DOCTOR"
-        Enum(UserRole, name="user_role", values_callable=lambda roles: [role.value for role in roles])
-    )
+    role: Mapped[UserRole] = mapped_column(db_enum(UserRole, "user_role"))
     # A disabled account keeps its history but can no longer log in
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
 

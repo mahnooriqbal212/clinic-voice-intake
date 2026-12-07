@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from app.db.types import EncryptedDate, EncryptedText, EncryptedValue
+from app.db.types import EncryptedDate, EncryptedJSON, EncryptedText, EncryptedValue
 from app.security.encryption import decrypt_text
 
 POSTGRES = postgresql.dialect()
@@ -21,7 +21,13 @@ def save_then_load(column_type: EncryptedValue, value):
 
 @pytest.mark.parametrize(
     ("column_type", "value"),
-    [(EncryptedText(), PHONE), (EncryptedText(), "سر میں درد ہے"), (EncryptedDate(), BIRTH_DATE)],
+    [
+        (EncryptedText(), PHONE),
+        (EncryptedText(), "سر میں درد ہے"),
+        (EncryptedDate(), BIRTH_DATE),
+        (EncryptedJSON(), [{"role": "patient", "text": "سر میں درد ہے"}]),
+        (EncryptedJSON(), {"chief_complaint": "Headache", "medicines": ["Panadol"]}),
+    ],
 )
 def test_value_comes_back_unchanged(column_type, value):
     _, loaded = save_then_load(column_type, value)
@@ -41,10 +47,15 @@ def test_date_is_stored_as_encrypted_iso_text():
     assert decrypt_text(stored) == "1990-05-14"
 
 
-@pytest.mark.parametrize("column_type", [EncryptedText(), EncryptedDate()])
+@pytest.mark.parametrize("column_type", [EncryptedText(), EncryptedDate(), EncryptedJSON()])
 def test_empty_value_stays_empty(column_type):
     assert save_then_load(column_type, None) == (None, None)
 
 
 def test_column_is_postgres_text():
     assert str(EncryptedText().compile(dialect=POSTGRES)) == "TEXT"
+
+
+def test_json_is_encrypted_as_a_whole():
+    stored, _ = save_then_load(EncryptedJSON(), {"chief_complaint": "Headache"})
+    assert "Headache" not in stored and "chief_complaint" not in stored

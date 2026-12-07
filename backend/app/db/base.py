@@ -6,6 +6,8 @@ from datetime import datetime
 from sqlalchemy import DateTime, MetaData, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+NAME_MAX_LENGTH = 120  # for person names (staff and patients)
+
 # Fixed names for keys, indexes and constraints, so migrations can find and change them reliably
 NAMING_CONVENTION = {
     "pk": "pk_%(table_name)s",
