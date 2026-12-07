@@ -70,6 +70,9 @@ Key choices and why they were made.
   transcript and medical summary. A leaked backup or database dump shows only scrambled text. Patient names
   stay readable so reception can search by name. Passwords are hashed (one-way), never encrypted.
   Fernet also detects any change to stored text, and the app refuses to start without a valid key.
+- **Staff roles enforced by the database**: a role can only be admin, doctor or receptionist, and emails
+  are stored in lower case with a uniqueness rule, so one person can't end up with two accounts. Disabled
+  accounts are kept (never deleted) so their history stays complete.
 - **The doctor link lives on each appointment**, not on the patient. A patient can see different doctors over
   time, and each doctor sees only the visits that were theirs (least privilege).
 - **Append-only audit log enforced by a database trigger.** Postgres itself rejects any change to or deletion
