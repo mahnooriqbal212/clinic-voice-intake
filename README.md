@@ -94,7 +94,11 @@ Key choices and why they were made.
 - **Shared columns defined once**: every table gets the same `id` and creation time (plus last-update time where
   rows can change). All times are stored with their time zone, so appointments never shift by hours between
   Pakistan time and UTC servers.
-- **A separate test database** in the same Postgres server (`clinic_test`; the tests refuse any other). Tests run against real Postgres rules, and each
+- **A separate test database** in the same Postgres server (`clinic_test`; the tests refuse any other).
+- **Migrations are versioned and frozen.** Hand-written database SQL (triggers) is copied into the migration
+  rather than imported, so an old migration always builds the same database. A test builds one database from
+  the migrations and one from the models and checks that they match exactly (tables, rules, triggers,
+  function code), so the two can never drift apart. The database URL is never stored in a config file. Tests run against real Postgres rules, and each
   test's changes are undone afterwards.
 - **Connection pool with timeouts.** A slow or sleeping database gives a quick, clean error instead of a hung
   request. Query values are never written to logs.
@@ -116,6 +120,17 @@ docker compose up --build
 ```
 - App: http://localhost:8501
 - API docs: http://localhost:8000/docs
+
+## Database migrations
+Table changes are versioned with Alembic (`backend/alembic/`). Each migration has an `upgrade` and a `downgrade`.
+```bash
+docker compose exec backend alembic upgrade head      # bring the database up to date
+docker compose exec backend alembic current           # which version the database is on
+docker compose exec backend alembic check             # do the models and the database match?
+docker compose exec backend alembic revision --autogenerate -m "describe the change"   # after editing a model
+```
+In production, `alembic upgrade head` runs as Render's pre-deploy command, once per deploy and before the new
+version starts. If a migration fails, the deploy stops and the running version is untouched.
 
 ## Tests
 ```bash
