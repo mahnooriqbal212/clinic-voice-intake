@@ -12,8 +12,10 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.db.models import User, UserRole
+from app.db.redis import RedisClient
 from app.db.session import DbSession
 from app.errors import ForbiddenError, UnauthorizedError
+from app.security.blocklist import is_token_blocked
 from app.security.tokens import TokenClaims, decode_access_token
 
 # auto_error=False: a missing header reaches our own 401 in the standard error shape
@@ -22,11 +24,18 @@ bearer_scheme = HTTPBearer(auto_error=False, description="Paste the access_token
 
 async def get_token_claims(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    redis: RedisClient,
 ) -> TokenClaims:
-    """Read and check the Bearer token. A missing, invalid or expired token gives a 401."""
+    """Read and check the Bearer token. A missing, invalid, expired or logged-out token gives a 401.
+
+    If Redis cannot be reached, the blocklist check raises and the request gets a 503 (fail closed).
+    """
     if credentials is None:
         raise UnauthorizedError()
-    return decode_access_token(credentials.credentials)
+    claims = decode_access_token(credentials.credentials)
+    if await is_token_blocked(redis, claims.token_id):
+        raise UnauthorizedError()
+    return claims
 
 
 TokenClaimsDep = Annotated[TokenClaims, Depends(get_token_claims)]

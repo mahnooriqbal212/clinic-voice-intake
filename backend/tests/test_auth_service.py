@@ -13,30 +13,35 @@ from tests.db_rows import add_user, audit_entries
 pytestmark = pytest.mark.anyio
 
 PASSWORD = "synthetic-password-123"
+TEST_IP = "203.0.113.7"  # an address reserved for documentation and tests
 
 
-async def assert_login_refused(db, email: str, password: str) -> None:
+async def log_in(db, redis, email: str, password: str):
+    return await authenticate(db, redis, email, password, TEST_IP)
+
+
+async def assert_login_refused(db, redis, email: str, password: str) -> None:
     with pytest.raises(UnauthorizedError) as caught:
-        await authenticate(db, email, password)
+        await log_in(db, redis, email, password)
     assert caught.value.message == LOGIN_FAILED_MESSAGE
 
 
-async def test_right_email_and_password_logs_in(db):
+async def test_right_email_and_password_logs_in(db, redis):
     doctor = await add_user(db, role=UserRole.DOCTOR, password=PASSWORD)
-    assert await authenticate(db, doctor.email, PASSWORD) is doctor
+    assert await log_in(db, redis, doctor.email, PASSWORD) is doctor
 
     [entry] = await audit_entries(db)
     assert (entry.action, entry.user_id, entry.actor_role) == (AuditAction.LOGIN_SUCCEEDED, doctor.id, ActorRole.DOCTOR)
 
 
-async def test_email_is_matched_whatever_the_case_and_spaces(db):
+async def test_email_is_matched_whatever_the_case_and_spaces(db, redis):
     doctor = await add_user(db, password=PASSWORD)
-    assert await authenticate(db, f"  {doctor.email.upper()} ", PASSWORD) is doctor
+    assert await log_in(db, redis, f"  {doctor.email.upper()} ", PASSWORD) is doctor
 
 
-async def test_wrong_password_is_refused_and_recorded(db):
+async def test_wrong_password_is_refused_and_recorded(db, redis):
     receptionist = await add_user(db, role=UserRole.RECEPTIONIST, password=PASSWORD)
-    await assert_login_refused(db, receptionist.email, "wrong-password")
+    await assert_login_refused(db, redis, receptionist.email, "wrong-password")
 
     [entry] = await audit_entries(db)
     assert (entry.action, entry.user_id, entry.actor_role) == (
@@ -46,46 +51,46 @@ async def test_wrong_password_is_refused_and_recorded(db):
     )
 
 
-async def test_unknown_email_is_refused_and_recorded_without_a_user(db):
-    await assert_login_refused(db, "nobody@clinic.test", PASSWORD)
+async def test_unknown_email_is_refused_and_recorded_without_a_user(db, redis):
+    await assert_login_refused(db, redis, "nobody@clinic.test", PASSWORD)
 
     [entry] = await audit_entries(db)
     assert (entry.action, entry.user_id, entry.actor_role) == (AuditAction.LOGIN_FAILED, None, ActorRole.SYSTEM)
 
 
-async def test_unknown_email_still_spends_time_on_a_password_check(db, monkeypatch):
+async def test_unknown_email_still_spends_time_on_a_password_check(db, redis, monkeypatch):
     checked = []
     monkeypatch.setattr(auth_service, "verify_dummy_password", checked.append)
-    await assert_login_refused(db, "nobody@clinic.test", PASSWORD)
+    await assert_login_refused(db, redis, "nobody@clinic.test", PASSWORD)
     assert checked == [PASSWORD]
 
 
-async def test_disabled_account_is_refused_even_with_the_right_password(db):
+async def test_disabled_account_is_refused_even_with_the_right_password(db, redis):
     disabled = await add_user(db, is_active=False, password=PASSWORD)
-    await assert_login_refused(db, disabled.email, PASSWORD)
+    await assert_login_refused(db, redis, disabled.email, PASSWORD)
 
     [entry] = await audit_entries(db)
     assert (entry.action, entry.user_id) == (AuditAction.LOGIN_FAILED, disabled.id)
 
 
-async def test_every_failure_gives_the_same_reply(db):
+async def test_every_failure_gives_the_same_reply(db, redis):
     known = await add_user(db, password=PASSWORD)
     disabled = await add_user(db, is_active=False, password=PASSWORD)
     replies = set()
     for email, password in [("nobody@clinic.test", PASSWORD), (known.email, "wrong"), (disabled.email, PASSWORD)]:
         with pytest.raises(UnauthorizedError) as caught:
-            await authenticate(db, email, password)
+            await log_in(db, redis, email, password)
         replies.add((caught.value.status_code, caught.value.to_dict()["error"]["message"]))
     assert len(replies) == 1
 
 
-async def test_weak_old_hash_is_upgraded_at_login(db):
+async def test_weak_old_hash_is_upgraded_at_login(db, redis):
     doctor = await add_user(db)
     weak_hash = PasswordHasher(time_cost=1, memory_cost=8192).hash(PASSWORD)
     doctor.password_hash = weak_hash
     await db.flush()
 
-    await authenticate(db, doctor.email, PASSWORD)
+    await log_in(db, redis, doctor.email, PASSWORD)
     assert doctor.password_hash != weak_hash
     assert doctor.password_hash.startswith("$argon2id$v=19$m=65536,t=3")
     assert verify_password(PASSWORD, doctor.password_hash)

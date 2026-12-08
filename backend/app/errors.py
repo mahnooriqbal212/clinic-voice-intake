@@ -26,9 +26,10 @@ class AppError(Exception):
     message: str = "Something went wrong. Please try again."
     headers: dict[str, str] | None = None  # extra reply headers, for example WWW-Authenticate on a 401
 
-    def __init__(self, message: str | None = None) -> None:
-        """Use the given message, or the class's default one."""
+    def __init__(self, message: str | None = None, headers: dict[str, str] | None = None) -> None:
+        """Use the given message, or the class's default one. Given headers are added to the class's own."""
         self.message = message or self.message
+        self.headers = {**(type(self).headers or {}), **(headers or {})} or None
         super().__init__(self.message)
 
     def to_dict(self) -> dict[str, dict[str, str]]:

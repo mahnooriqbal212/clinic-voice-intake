@@ -127,6 +127,17 @@ Key choices and why they were made.
 - **Oversized input is refused early.** Passwords over 128 characters are rejected before any hashing work, and
   error replies never repeat what was typed.
 
+### Redis: logout, login limits and locks
+- **Logout takes effect at once.** The token's id goes on a Redis blocklist until the moment the token would have
+  expired anyway, then Redis removes it by itself, so the list never grows.
+- **Password guessing is limited.** Five wrong passwords for one email lock that email for 15 minutes, and one IP
+  address can try at most 50 logins per 15 minutes. Unknown emails are locked the same way, so the lock never
+  reveals who has an account. Emails are stored in Redis only as a fingerprint.
+- **Locked logins get a clear 429 reply with `Retry-After`,** so the app can tell staff how long to wait.
+- **If Redis is down, the app fails closed:** staff requests get a calm "please try again" (503) instead of
+  skipping the security checks.
+- **Every Redis key expires by itself**, and tests run against a real Redis test database, never an imitation.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a

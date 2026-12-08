@@ -2,14 +2,18 @@
 
 Database tests use TEST_DATABASE_URL (a separate clinic_test database). Each test runs inside a
 transaction that is rolled back at the end, so tests never see each other's data.
+Redis tests use TEST_REDIS_URL (Redis database 15), which is emptied before and after every test.
 """
 
 import asyncio
 import os
 from collections.abc import AsyncGenerator
+from urllib.parse import urlparse
 
+import httpx2
 import pytest
 from cryptography.fernet import Fernet
+from redis.asyncio import Redis
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -31,6 +35,8 @@ FAKE_ENV = {
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")  # not an app setting, so it survives the cleanup
 TEST_DATABASE_SUFFIX = "_test"  # the schema is wiped on every run, so only a *_test database is allowed
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL")
+TEST_REDIS_DATABASE = "/15"  # Redis is emptied in every test, so only database 15 is allowed (the app uses 0)
 
 
 def use_only_fake_settings() -> None:
@@ -109,3 +115,38 @@ async def db(test_database_url: str) -> AsyncGenerator[AsyncSession, None]:
             await session.close()
             await outer.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+async def redis() -> AsyncGenerator[Redis, None]:
+    """A client for the test Redis database, empty at the start and the end of the test."""
+    if not TEST_REDIS_URL:
+        pytest.skip("TEST_REDIS_URL is not set")
+    if urlparse(TEST_REDIS_URL).path != TEST_REDIS_DATABASE:
+        pytest.exit(f"Refusing to use a Redis database other than {TEST_REDIS_DATABASE}")
+    client = Redis.from_url(TEST_REDIS_URL, decode_responses=True)
+    await client.flushdb()
+    try:
+        yield client
+    finally:
+        await client.flushdb()
+        await client.aclose()
+
+
+@pytest.fixture
+async def app_client(db, redis) -> AsyncGenerator[httpx2.AsyncClient, None]:
+    """An HTTP client for the real app, wired to the test database session and the test Redis."""
+    from app.db.redis import get_redis
+    from app.db.session import get_db
+    from app.main import app
+
+    async def use_test_db() -> AsyncGenerator[AsyncSession, None]:
+        yield db
+
+    app.dependency_overrides[get_db] = use_test_db
+    app.dependency_overrides[get_redis] = lambda: redis
+    try:
+        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as http:
+            yield http
+    finally:
+        app.dependency_overrides.clear()

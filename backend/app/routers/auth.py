@@ -5,14 +5,17 @@ from datetime import datetime
 from http import HTTPStatus
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.db.models import AuditAction, User, UserRole
 from app.db.models.user import EMAIL_MAX_LENGTH
+from app.db.redis import RedisClient
 from app.db.session import DbSession
+from app.security.blocklist import block_token
 from app.security.dependencies import CurrentUser, TokenClaimsDep
 from app.security.passwords import PASSWORD_MAX_LENGTH
+from app.security.rate_limit import client_ip
 from app.security.tokens import IssuedToken, issue_access_token
 from app.services.audit import record_staff_action
 from app.services.auth import authenticate, ensure_session_still_open
@@ -55,9 +58,12 @@ def build_token_response(user: User, issued: IssuedToken) -> TokenResponse:
 
 
 @router.post("/login")
-async def login(body: LoginRequest, db: DbSession) -> TokenResponse:
-    """Log in with email and password. Any failure replies "Email or password is incorrect." (401)."""
-    user = await authenticate(db, body.email, body.password)
+async def login(body: LoginRequest, request: Request, db: DbSession, redis: RedisClient) -> TokenResponse:
+    """Log in with email and password. Any failure replies "Email or password is incorrect." (401).
+
+    Too many attempts from one IP address, or a locked email, reply 429 with a Retry-After header.
+    """
+    user = await authenticate(db, redis, body.email, body.password, client_ip(request))
     return build_token_response(user, issue_access_token(user.id, user.role))
 
 
@@ -79,7 +85,8 @@ async def refresh(user: CurrentUser, claims: TokenClaimsDep) -> TokenResponse:
 
 
 @router.post("/logout", status_code=HTTPStatus.NO_CONTENT)
-async def logout(user: CurrentUser, db: DbSession) -> None:
-    """Record the logout in the audit log. The client then forgets the token."""
+async def logout(user: CurrentUser, claims: TokenClaimsDep, db: DbSession, redis: RedisClient) -> None:
+    """Stop this token at once (blocklist) and record the logout in the audit log."""
+    await block_token(redis, claims)
     record_staff_action(db, user, AuditAction.LOGOUT)
     await db.commit()

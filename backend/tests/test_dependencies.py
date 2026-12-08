@@ -8,9 +8,11 @@ from typing import Annotated
 import httpx2
 import pytest
 from fastapi import Depends, FastAPI
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User, UserRole
+from app.db.redis import get_redis
 from app.db.session import get_db
 from app.errors import register_error_handlers
 from app.security.dependencies import CurrentUser, require_role
@@ -31,8 +33,8 @@ ROUTE_ROLES: dict[str, frozenset[UserRole]] = {
 ROLE_MATRIX = [(role, path) for role in UserRole for path in ROUTE_ROLES]
 
 
-def build_test_app(db: AsyncSession) -> FastAPI:
-    """An app with one endpoint per entry in ROUTE_ROLES, plus /me, using the test database session."""
+def build_test_app(db: AsyncSession, redis: Redis) -> FastAPI:
+    """An app with one endpoint per entry in ROUTE_ROLES, plus /me, using the test database and Redis."""
     app = FastAPI()
     register_error_handlers(app)
 
@@ -40,6 +42,7 @@ def build_test_app(db: AsyncSession) -> FastAPI:
         yield db
 
     app.dependency_overrides[get_db] = use_test_db
+    app.dependency_overrides[get_redis] = lambda: redis
 
     for path, roles in ROUTE_ROLES.items():
 
@@ -56,8 +59,8 @@ def build_test_app(db: AsyncSession) -> FastAPI:
 
 
 @pytest.fixture
-async def client(db) -> AsyncGenerator[httpx2.AsyncClient, None]:
-    transport = httpx2.ASGITransport(app=build_test_app(db))
+async def client(db, redis) -> AsyncGenerator[httpx2.AsyncClient, None]:
+    transport = httpx2.ASGITransport(app=build_test_app(db, redis))
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
 

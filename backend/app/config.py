@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     appointment_default_minutes: PositiveInt = 15  # used when an appointment is booked without a length
     intake_link_hours: PositiveInt = 24  # how long a patient's intake link works
 
+    # Login protection
+    login_max_failures: PositiveInt = 5  # failed logins for one email, within the window, before it is locked
+    login_lock_minutes: PositiveInt = 15  # how long a locked email must wait
+    login_ip_max_attempts: PositiveInt = 50  # login attempts allowed from one IP address per window
+    login_window_minutes: PositiveInt = 15  # the counting window for both limits above
+
     # Databases (these URLs contain passwords, so they are secrets too)
     database_url: SecretStr
     redis_url: SecretStr

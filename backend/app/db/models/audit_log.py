@@ -34,6 +34,7 @@ class AuditAction(StrEnum):
     LOGOUT = "logout"
     ACCOUNT_CREATED = "account_created"
     ACCOUNT_DISABLED = "account_disabled"
+    ACCOUNT_LOCKED = "account_locked"  # too many failed logins; the email waits before trying again
     PASSWORD_RESET = "password_reset"
     CONSENT_GIVEN = "consent_given"
     RECORD_CREATED = "record_created"

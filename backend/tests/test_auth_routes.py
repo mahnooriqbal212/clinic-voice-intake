@@ -1,16 +1,13 @@
 """Tests for the /auth endpoints on the real app (real Postgres)."""
 
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 
 import httpx2
 import jwt
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.db.models import AuditAction, UserRole
-from app.db.session import get_db
 from app.errors import UnauthorizedError
 from app.main import app
 from app.security.passwords import PASSWORD_MAX_LENGTH
@@ -26,16 +23,8 @@ EXPIRE_MINUTES = int(FAKE_ENV["JWT_EXPIRE_MINUTES"])
 
 
 @pytest.fixture
-async def client(db) -> AsyncGenerator[httpx2.AsyncClient, None]:
-    async def use_test_db() -> AsyncGenerator[AsyncSession, None]:
-        yield db
-
-    app.dependency_overrides[get_db] = use_test_db
-    try:
-        async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://test") as http:
-            yield http
-    finally:
-        app.dependency_overrides.clear()
+def client(app_client: httpx2.AsyncClient) -> httpx2.AsyncClient:
+    return app_client
 
 
 def bearer(token: str) -> dict[str, str]:
