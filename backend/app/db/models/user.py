@@ -12,6 +12,11 @@ EMAIL_MAX_LENGTH = 254  # the longest valid email address
 PASSWORD_HASH_MAX_LENGTH = 255  # an argon2 or bcrypt hash fits easily
 
 
+def clean_email(email: str) -> str:
+    """Trim spaces and use lower case, so Ali@Clinic.pk and ali@clinic.pk mean the same account."""
+    return email.strip().lower()
+
+
 class UserRole(StrEnum):
     """What a staff member is allowed to do."""
 
@@ -34,5 +39,5 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     @validates("email")
     def normalize_email(self, _key: str, email: str) -> str:
-        """Store emails trimmed and in lower case, so Ali@Clinic.pk and ali@clinic.pk are one account."""
-        return email.strip().lower()
+        """Store every email in its clean form, so one person can only ever have one account."""
+        return clean_email(email)

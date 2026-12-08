@@ -24,6 +24,7 @@ class AppError(Exception):
     status_code: int = HTTPStatus.INTERNAL_SERVER_ERROR
     code: str = "internal_error"
     message: str = "Something went wrong. Please try again."
+    headers: dict[str, str] | None = None  # extra reply headers, for example WWW-Authenticate on a 401
 
     def __init__(self, message: str | None = None) -> None:
         """Use the given message, or the class's default one."""
@@ -49,6 +50,7 @@ class UnauthorizedError(AppError):
     status_code = HTTPStatus.UNAUTHORIZED
     code = "unauthorized"
     message = "Please log in again."
+    headers = {"WWW-Authenticate": "Bearer"}  # tells the client a Bearer token is expected (HTTP standard)
 
 
 class ForbiddenError(AppError):
@@ -116,7 +118,7 @@ def to_field_problem(error: dict[str, Any]) -> dict[str, str]:
 
 async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
     """Reply to an expected application error."""
-    return error_response(exc.status_code, exc.code, exc.message)
+    return error_response(exc.status_code, exc.code, exc.message, headers=exc.headers)
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:

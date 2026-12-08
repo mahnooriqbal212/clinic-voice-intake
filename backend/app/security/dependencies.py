@@ -1,0 +1,59 @@
+"""FastAPI dependencies that decide who is calling and what they may reach.
+
+Usage on an endpoint:
+    @router.get("/appointments")
+    async def list_appointments(user: Annotated[User, Depends(require_role(UserRole.RECEPTIONIST))]): ...
+"""
+
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import User, UserRole
+from app.db.session import get_db
+from app.errors import ForbiddenError, UnauthorizedError
+from app.security.tokens import decode_access_token
+
+# auto_error=False: a missing header reaches our own 401 in the standard error shape
+bearer_scheme = HTTPBearer(auto_error=False, description="Paste the access_token returned by POST /auth/login.")
+
+
+async def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    """Return the logged-in staff member, loaded fresh from the database on every request.
+
+    Loading the row each time means a disabled account or a changed role takes effect on the very next request.
+    A missing, invalid or expired token, an unknown user and a disabled account all give the same 401.
+    """
+    if credentials is None:
+        raise UnauthorizedError()
+    claims = decode_access_token(credentials.credentials)
+    user = await db.get(User, claims.user_id)
+    if user is None or not user.is_active:
+        raise UnauthorizedError()
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_role(*roles: UserRole) -> Callable[[User], Awaitable[User]]:
+    """Build a dependency that lets in only the given roles and returns the user.
+
+    The role comes from the database row, never from the token, so it is always the current one.
+    """
+    allowed = frozenset(roles)
+    if not allowed:
+        raise ValueError("require_role needs at least one role")
+
+    async def check_role(user: CurrentUser) -> User:
+        if user.role not in allowed:
+            raise ForbiddenError()
+        return user
+
+    return check_role

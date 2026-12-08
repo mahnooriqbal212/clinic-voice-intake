@@ -5,28 +5,34 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
     Appointment,
     AppointmentStatus,
+    AuditLog,
     IntakeSession,
     Patient,
     Summary,
     User,
     UserRole,
 )
+from app.security.passwords import hash_password
 from app.security.patient_tokens import new_intake_token
 
 VISIT_START = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 AI_DRAFT = {"chief_complaint": "Headache", "duration": "2 days"}
 
 
-async def add_user(db: AsyncSession, role: UserRole = UserRole.DOCTOR, is_active: bool = True) -> User:
+async def add_user(
+    db: AsyncSession, role: UserRole = UserRole.DOCTOR, is_active: bool = True, password: str | None = None
+) -> User:
+    """A staff member. Pass a password only when the test logs in (hashing takes time)."""
     user = User(
         email=f"{uuid.uuid4().hex[:8]}@clinic.test",
-        password_hash="not-a-real-hash",
+        password_hash=hash_password(password) if password else "not-a-real-hash",
         full_name="Synthetic Staff",
         role=role,
         is_active=is_active,
@@ -101,3 +107,8 @@ async def database_error(db: AsyncSession, action: Callable[[], Awaitable[object
 async def refused(db: AsyncSession, action: Callable[[], Awaitable[object]]) -> Exception:
     """Run a database action that must be refused; undo it and return Postgres's own error."""
     return (await database_error(db, action)).orig
+
+
+async def audit_entries(db: AsyncSession) -> list[AuditLog]:
+    """Every audit entry written during this test, oldest first (each test starts with an empty table)."""
+    return list(await db.scalars(select(AuditLog).order_by(AuditLog.id)))

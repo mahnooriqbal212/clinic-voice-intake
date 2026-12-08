@@ -117,6 +117,11 @@ Key choices and why they were made.
 - **The first admin is created by a small, safe-to-rerun script.** There is no public sign-up, and the script
   refuses weak or placeholder passwords.
 - **Logins and failed logins are written to the append-only audit log**, without storing the typed email.
+- **One role check for every endpoint.** A single `require_role()` rule decides who gets in, using the role
+  stored in the database, never the one written in the token. Tests call every test endpoint with every role
+  and prove that each role reaches only what it should.
+- **Every token problem gives the same reply** ("Please log in again."), so an attacker learns nothing about
+  why a token was refused.
 
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
