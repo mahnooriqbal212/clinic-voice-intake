@@ -4,11 +4,13 @@ Every failure (unknown email, wrong password, disabled account) gives the same m
 same time, so the reply never reveals which emails have accounts. Every attempt is written to the audit log.
 """
 
+from datetime import UTC, datetime, timedelta
 from typing import NoReturn
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.models import ActorRole, AuditAction, User
 from app.db.models.user import clean_email
 from app.errors import UnauthorizedError
@@ -16,6 +18,7 @@ from app.security.passwords import hash_password, needs_rehash, verify_dummy_pas
 from app.services.audit import record_audit, record_staff_action
 
 LOGIN_FAILED_MESSAGE = "Email or password is incorrect."
+SESSION_ENDED_MESSAGE = "Your session has ended. Please log in again."
 
 
 async def find_user_by_email(db: AsyncSession, email: str) -> User | None:
@@ -58,3 +61,10 @@ async def authenticate(db: AsyncSession, email: str, password: str) -> User:
     record_staff_action(db, user, AuditAction.LOGIN_SUCCEEDED)
     await db.commit()
     return user
+
+
+def ensure_session_still_open(auth_time: datetime, now: datetime | None = None) -> None:
+    """Refuse to renew a token once SESSION_MAX_HOURS have passed since the password was typed."""
+    now = now or datetime.now(UTC)
+    if now - auth_time > timedelta(hours=get_settings().session_max_hours):
+        raise UnauthorizedError(SESSION_ENDED_MESSAGE)

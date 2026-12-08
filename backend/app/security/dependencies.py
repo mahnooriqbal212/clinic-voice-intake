@@ -10,29 +10,34 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User, UserRole
-from app.db.session import get_db
+from app.db.session import DbSession
 from app.errors import ForbiddenError, UnauthorizedError
-from app.security.tokens import decode_access_token
+from app.security.tokens import TokenClaims, decode_access_token
 
 # auto_error=False: a missing header reaches our own 401 in the standard error shape
 bearer_scheme = HTTPBearer(auto_error=False, description="Paste the access_token returned by POST /auth/login.")
 
 
-async def get_current_user(
+async def get_token_claims(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    db: Annotated[AsyncSession, Depends(get_db)],
-) -> User:
+) -> TokenClaims:
+    """Read and check the Bearer token. A missing, invalid or expired token gives a 401."""
+    if credentials is None:
+        raise UnauthorizedError()
+    return decode_access_token(credentials.credentials)
+
+
+TokenClaimsDep = Annotated[TokenClaims, Depends(get_token_claims)]
+
+
+async def get_current_user(claims: TokenClaimsDep, db: DbSession) -> User:
     """Return the logged-in staff member, loaded fresh from the database on every request.
 
     Loading the row each time means a disabled account or a changed role takes effect on the very next request.
-    A missing, invalid or expired token, an unknown user and a disabled account all give the same 401.
+    An unknown user and a disabled account give the same 401 as a bad token.
     """
-    if credentials is None:
-        raise UnauthorizedError()
-    claims = decode_access_token(credentials.credentials)
     user = await db.get(User, claims.user_id)
     if user is None or not user.is_active:
         raise UnauthorizedError()

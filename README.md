@@ -122,6 +122,10 @@ Key choices and why they were made.
   and prove that each role reaches only what it should.
 - **Every token problem gives the same reply** ("Please log in again."), so an attacker learns nothing about
   why a token was refused.
+- **Login endpoints:** `POST /auth/login`, `GET /auth/me`, `POST /auth/refresh` and `POST /auth/logout`. In the
+  API docs, log in once, then paste the token into the **Authorize** button.
+- **Oversized input is refused early.** Passwords over 128 characters are rejected before any hashing work, and
+  error replies never repeat what was typed.
 
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
@@ -144,6 +148,13 @@ docker compose up --build
 ```
 - App: http://localhost:8501
 - API docs: http://localhost:8000/docs
+
+Create the first admin account (after setting `ADMIN_EMAIL` and a real `ADMIN_PASSWORD` of 12+ characters in `.env`):
+```bash
+docker compose exec backend alembic upgrade head
+docker compose exec backend python -m app.seed_admin
+```
+Running it again is safe: an existing admin is left unchanged.
 
 ## Database migrations
 Table changes are versioned with Alembic (`backend/alembic/`). Each migration has an `upgrade` and a `downgrade`.

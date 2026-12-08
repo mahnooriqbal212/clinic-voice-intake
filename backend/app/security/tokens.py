@@ -8,7 +8,7 @@ claims, so it never carries anything secret or medical.
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 import jwt
 
@@ -43,19 +43,30 @@ def from_timestamp(seconds: int) -> datetime:
     return datetime.fromtimestamp(seconds, UTC)
 
 
+class IssuedToken(NamedTuple):
+    """A new token and the moment it stops working (sent to the client so it knows when to renew)."""
+
+    token: str
+    expires_at: datetime
+
+
 def get_signing_key() -> str:
     """The secret that signs and checks every token."""
     return get_settings().jwt_secret.get_secret_value()
 
 
+def token_expiry(now: datetime) -> datetime:
+    """When a token made now stops working."""
+    return now + timedelta(minutes=get_settings().jwt_expire_minutes)
+
+
 def build_claims(user_id: uuid.UUID, role: UserRole, now: datetime, auth_time: datetime) -> dict[str, Any]:
     """The token's contents: who, which role, when it was made, when it dies, its own id, and the login time."""
-    expires_at = now + timedelta(minutes=get_settings().jwt_expire_minutes)
     return {
         "sub": str(user_id),
         "role": role.value,
         "iat": to_timestamp(now),
-        "exp": to_timestamp(expires_at),
+        "exp": to_timestamp(token_expiry(now)),
         "jti": uuid.uuid4().hex,
         "auth_time": to_timestamp(auth_time),
     }
@@ -68,6 +79,12 @@ def create_access_token(
     now = now or datetime.now(UTC)
     claims = build_claims(user_id, role, now, auth_time or now)
     return jwt.encode(claims, get_signing_key(), algorithm=JWT_ALGORITHM)
+
+
+def issue_access_token(user_id: uuid.UUID, role: UserRole, auth_time: datetime | None = None) -> IssuedToken:
+    """Make a token for now and report when it expires. Whole seconds, so expires_at matches the token exactly."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    return IssuedToken(create_access_token(user_id, role, now, auth_time), token_expiry(now))
 
 
 def to_token_claims(payload: dict[str, Any]) -> TokenClaims:

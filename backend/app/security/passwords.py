@@ -10,6 +10,9 @@ from functools import lru_cache
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
+# Longer input is refused before hashing, so nobody can keep the server busy hashing huge "passwords"
+PASSWORD_MAX_LENGTH = 128
+
 
 @lru_cache
 def get_password_hasher() -> PasswordHasher:

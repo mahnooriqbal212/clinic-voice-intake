@@ -2,6 +2,9 @@
 
 from collections.abc import AsyncGenerator
 from functools import lru_cache
+from typing import Annotated
+
+from fastapi import Depends
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -45,6 +48,9 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI dependency: open a session for one request and always close it afterwards."""
     async with get_session_factory()() as session:
         yield session
+
+
+DbSession = Annotated[AsyncSession, Depends(get_db)]  # write `db: DbSession` in an endpoint to get a session
 
 
 async def close_engine() -> None:

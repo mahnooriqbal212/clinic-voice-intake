@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db.errors import register_database_error_handler
 from app.db.session import close_engine
 from app.errors import register_error_handlers
-from app.routers import health
+from app.routers import auth, health
 
 # Load settings now, so a missing one stops the app at startup and not in the middle of a request
 settings = get_settings()
@@ -39,6 +39,7 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(auth.router)
 
 
 @app.get("/docs", include_in_schema=False)
