@@ -103,6 +103,21 @@ Key choices and why they were made.
 - **Connection pool with timeouts.** A slow or sleeping database gives a quick, clean error instead of a hung
   request. Query values are never written to logs.
 
+### Login and roles
+- **Passwords are hashed with argon2id**, the current recommended method. It is slow and memory-hungry on
+  purpose, so a stolen hash is very expensive to crack. Passwords themselves are never stored.
+- **Short-lived login tokens (JWT, HS256).** A token works for 30 minutes. While staff keep working, the app
+  quietly swaps it for a fresh one. After 30 minutes of no activity they are logged out, which suits shared
+  clinic computers. Every session ends 10 hours after login, like the end of a shift. A refresh token was not
+  needed, because the token stays on the server side of the Streamlit app and never reaches the browser.
+- **Disabling an account works instantly.** Every request checks the account in the database, so a disabled
+  user or a changed role takes effect on their next click.
+- **Login never reveals whether an email exists.** Every failure gives the same message, and the reply takes the
+  same time.
+- **The first admin is created by a small, safe-to-rerun script.** There is no public sign-up, and the script
+  refuses weak or placeholder passwords.
+- **Logins and failed logins are written to the append-only audit log**, without storing the typed email.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a

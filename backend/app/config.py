@@ -33,7 +33,8 @@ class Settings(BaseSettings):
 
     # Security
     jwt_secret: SecretStr
-    jwt_expire_minutes: PositiveInt = 15
+    jwt_expire_minutes: PositiveInt = 30  # a token dies after this long; renewing it gives a fresh one
+    session_max_hours: PositiveInt = 10  # renewals stop this long after login, so everyone logs in again
     encryption_key: SecretStr
 
     # Clinic rules
@@ -86,6 +87,13 @@ class Settings(BaseSettings):
     def is_jwt_secret_too_short(self) -> bool:
         """Check if the JWT secret is shorter than the safe minimum."""
         return len(self.jwt_secret.get_secret_value()) < MIN_JWT_SECRET_LENGTH
+
+    @model_validator(mode="after")
+    def check_session_is_longer_than_token(self) -> Self:
+        """A session must outlast a single token, otherwise the maximum session length means nothing."""
+        if self.jwt_expire_minutes > self.session_max_hours * 60:
+            raise ValueError("jwt_expire_minutes must not be longer than session_max_hours")
+        return self
 
     @model_validator(mode="after")
     def check_production_secrets(self) -> Self:

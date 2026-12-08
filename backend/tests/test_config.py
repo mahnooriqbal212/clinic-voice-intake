@@ -90,5 +90,23 @@ def test_trailing_slash_is_removed_from_frontend_origin(monkeypatch):
     assert Settings().frontend_origin == "http://frontend.test"
 
 
+def test_session_defaults(monkeypatch):
+    monkeypatch.delenv("JWT_EXPIRE_MINUTES")
+    settings = Settings()
+    assert settings.jwt_expire_minutes == 30
+    assert settings.session_max_hours == 10
+
+
+def test_token_longer_than_session_is_rejected(monkeypatch):
+    set_env(monkeypatch, jwt_expire_minutes="61", session_max_hours="1")
+    with pytest.raises(ValidationError, match="session_max_hours"):
+        Settings()
+
+
+def test_token_as_long_as_session_is_allowed(monkeypatch):
+    set_env(monkeypatch, jwt_expire_minutes="60", session_max_hours="1")
+    assert Settings().session_max_hours == 1
+
+
 def test_settings_are_read_once_and_reused():
     assert get_settings() is get_settings()
