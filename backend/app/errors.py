@@ -137,16 +137,26 @@ async def handle_http_error(request: Request, exc: StarletteHTTPException) -> JS
     return error_response(status, code, f"{status.phrase}.", headers=exc.headers)
 
 
-async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    """Log the full error privately and give the user only a short reference number."""
-    reference = uuid.uuid4().hex[:8]
-    logger.exception("Unexpected error %s on %s", reference, describe_route(request))
+def new_reference() -> str:
+    """A short random code that links the user's error message to the matching private log line."""
+    return uuid.uuid4().hex[:8]
+
+
+def internal_error_response(reference: str) -> JSONResponse:
+    """The 500 reply: a calm message and the reference number, nothing about what went wrong."""
     return error_response(
         HTTPStatus.INTERNAL_SERVER_ERROR,
         "internal_error",
         f"Something went wrong. Please try again. Reference: {reference}",
         reference=reference,
     )
+
+
+async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    """Log the full error privately and give the user only a short reference number."""
+    reference = new_reference()
+    logger.exception("Unexpected error %s on %s", reference, describe_route(request))
+    return internal_error_response(reference)
 
 
 def register_error_handlers(app: FastAPI) -> None:

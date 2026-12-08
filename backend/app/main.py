@@ -9,6 +9,7 @@ from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from app.config import get_settings
+from app.db.errors import register_database_error_handler
 from app.db.session import close_engine
 from app.errors import register_error_handlers
 from app.routers import health
@@ -27,6 +28,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
 # docs_url=None turns off the default light docs page, so we can serve a dark one below
 app = FastAPI(title="Clinic Voice Intake API", docs_url=None, lifespan=lifespan)
 register_error_handlers(app)
+register_database_error_handler(app)
 
 # Only the clinic frontend may call this API from a browser
 app.add_middleware(

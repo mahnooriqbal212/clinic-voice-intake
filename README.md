@@ -104,6 +104,10 @@ Key choices and why they were made.
   request. Query values are never written to logs.
 
 ### Configuration and errors
+- **Database errors become clear messages.** A double booking replies "That time is already booked for this
+  doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
+  409, and a database that is down or too busy a 503 "try again shortly". Rules are recognised by their fixed
+  names. Postgres's own error text, which can contain ids and other values, never reaches users or logs.
 - One settings module. Secrets come only from environment variables and are hidden when printed.
 - In production the app refuses to start with placeholder secrets or a short JWT secret.
 - One JSON error format, clear messages, no stack traces or secrets in replies. Server errors carry a short

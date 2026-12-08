@@ -90,9 +90,14 @@ async def add_visit(db: AsyncSession) -> tuple[User, Patient, Appointment]:
     return doctor, patient, await add_appointment(db, patient, doctor)
 
 
-async def refused(db: AsyncSession, action: Callable[[], Awaitable[object]]) -> Exception:
-    """Run a database action that must be refused; undo it and return Postgres's error."""
+async def database_error(db: AsyncSession, action: Callable[[], Awaitable[object]]) -> DBAPIError:
+    """Run a database action that must be refused; undo it and return SQLAlchemy's error."""
     with pytest.raises(DBAPIError) as caught:
         async with db.begin_nested():  # a savepoint, so the test can continue after the refusal
             await action()
-    return caught.value.orig
+    return caught.value
+
+
+async def refused(db: AsyncSession, action: Callable[[], Awaitable[object]]) -> Exception:
+    """Run a database action that must be refused; undo it and return Postgres's own error."""
+    return (await database_error(db, action)).orig

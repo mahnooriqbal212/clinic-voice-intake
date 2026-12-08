@@ -18,6 +18,7 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.db.types import db_enum
 
 MAX_APPOINTMENT_MINUTES = 240
+NO_OVERLAP_RULE = "ex_appointments_no_overlap"  # the API recognises this name
 
 
 class AppointmentStatus(StrEnum):
@@ -45,7 +46,7 @@ class Appointment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ExcludeConstraint(
             ("doctor_id", "="),
             (text("tstzrange(scheduled_at, ends_at, '[)')"), "&&"),
-            name="ex_appointments_no_overlap",
+            name=NO_OVERLAP_RULE,
             using="gist",
             where=text(f"status <> '{AppointmentStatus.CANCELLED.value}'"),
         ),
