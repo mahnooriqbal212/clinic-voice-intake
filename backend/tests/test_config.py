@@ -110,3 +110,17 @@ def test_token_as_long_as_session_is_allowed(monkeypatch):
 
 def test_settings_are_read_once_and_reused():
     assert get_settings() is get_settings()
+
+
+def test_patient_link_limit_defaults():
+    settings = Settings()
+    assert settings.patient_max_requests == 300
+    assert settings.patient_ip_max_bad_links == 30
+    assert settings.patient_window_minutes == 15
+
+
+@pytest.mark.parametrize("name", ["patient_max_requests", "patient_ip_max_bad_links", "patient_window_minutes"])
+def test_patient_link_limits_must_be_positive(monkeypatch, name):
+    set_env(monkeypatch, **{name: "0"})
+    with pytest.raises(ValidationError, match=name):
+        Settings()

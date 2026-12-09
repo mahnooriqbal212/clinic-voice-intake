@@ -2,7 +2,7 @@
 
 from app.db.models.appointment import Appointment, AppointmentStatus
 from app.db.models.audit_log import ActorRole, AuditAction, AuditLog
-from app.db.models.intake_session import IntakeSession, IntakeStatus
+from app.db.models.intake_session import IntakeLanguage, IntakeSession, IntakeStatus
 from app.db.models.patient import Patient
 from app.db.models.summary import Summary, SummaryStatus
 from app.db.models.user import User, UserRole
@@ -16,6 +16,7 @@ __all__ = [
     "AppointmentStatus",
     "AuditAction",
     "AuditLog",
+    "IntakeLanguage",
     "IntakeSession",
     "IntakeStatus",
     "Patient",

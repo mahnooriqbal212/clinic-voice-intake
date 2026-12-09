@@ -142,6 +142,15 @@ async def test_list_shows_the_range_in_time_order_with_intake_status(client, db,
     assert items[0]["doctor_name"] == doctor.full_name
 
 
+async def test_list_shows_an_ended_link_as_expired(client, db, headers, patient, doctor):
+    appointment = await add_appointment(db, patient, doctor)
+    await add_intake(db, appointment, expires_in=timedelta(minutes=-1))
+
+    [item] = (await list_day(client, headers)).json()
+
+    assert item["intake_status"] == "expired"
+
+
 async def test_range_includes_its_start_and_excludes_its_end(client, db, headers, patient, doctor):
     at_start = await add_appointment(db, patient, doctor)
     await add_appointment(db, patient, doctor, start=VISIT_START + timedelta(hours=1))

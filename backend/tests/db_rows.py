@@ -24,6 +24,7 @@ from app.security.patient_tokens import new_intake_token
 
 VISIT_START = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
 AI_DRAFT = {"chief_complaint": "Headache", "duration": "2 days"}
+LINK_LIFETIME = timedelta(hours=24)
 
 
 async def add_user(
@@ -71,11 +72,14 @@ async def add_appointment(
     return appointment
 
 
-async def add_intake(db: AsyncSession, appointment: Appointment) -> IntakeSession:
+async def add_intake(
+    db: AsyncSession, appointment: Appointment, token_hash: str | None = None, expires_in: timedelta = LINK_LIFETIME
+) -> IntakeSession:
+    """An intake whose link expires a set time from now (a negative time gives an already expired link)."""
     intake = IntakeSession(
         appointment_id=appointment.id,
-        token_hash=new_intake_token().token_hash,
-        token_expires_at=VISIT_START + timedelta(hours=24),
+        token_hash=token_hash or new_intake_token().token_hash,
+        token_expires_at=datetime.now(UTC) + expires_in,
     )
     db.add(intake)
     await db.flush()

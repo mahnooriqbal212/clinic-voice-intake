@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from app.db.models import User, UserRole
 from app.db.redis import RedisClient
 from app.db.session import DbSession
+from app.routers.headers import NO_STORE
 from app.schemas.audit import AuditLogQuery, AuditPage
 from app.schemas.staff import (
     CreatedStaffAccount,
@@ -33,9 +34,6 @@ from app.services.staff import (
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_role(UserRole.ADMIN))])
-
-# Replies that carry a temporary password must never be kept by a browser or proxy cache
-NO_STORE = {"Cache-Control": "no-store"}
 
 
 async def load_managed_account(account_id: uuid.UUID, db: DbSession) -> User:

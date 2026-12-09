@@ -39,7 +39,10 @@ class AuditAction(StrEnum):
     ACCOUNT_UNLOCKED = "account_unlocked"  # admin ended a lock early
     PASSWORD_RESET = "password_reset"  # admin gave the account a new temporary password
     PASSWORD_CHANGED = "password_changed"  # a staff member chose their own new password
+    INTAKE_LINK_CREATED = "intake_link_created"  # reception made the first link for a visit
+    INTAKE_LINK_REPLACED = "intake_link_replaced"  # reception made a new link; the old one stopped working
     CONSENT_GIVEN = "consent_given"
+    CONSENT_WITHDRAWN = "consent_withdrawn"
     RECORD_CREATED = "record_created"
     RECORD_VIEWED = "record_viewed"
     RECORD_EDITED = "record_edited"

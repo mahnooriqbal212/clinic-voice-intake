@@ -62,6 +62,18 @@ async def test_duplicate_staff_email_becomes_a_clear_conflict(db):
 
 
 @pytest.mark.anyio
+async def test_second_intake_for_one_visit_becomes_a_clear_conflict(db):
+    _, _, appointment = await add_visit(db)
+    await add_intake(db, appointment)
+    error = await database_error(db, lambda: add_intake(db, appointment))
+    translated = translate_database_error(error)
+    assert (translated.status_code, translated.message) == (
+        409,
+        "A link was just made for this visit by someone else. Please refresh and try again.",
+    )
+
+
+@pytest.mark.anyio
 async def test_an_unexpected_rule_is_not_given_a_friendly_message(db):
     _, _, appointment = await add_visit(db)
     intake = await add_intake(db, appointment)

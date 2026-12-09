@@ -29,7 +29,17 @@ AREA_ROLES = {"/admin": UserRole.ADMIN, "/reception": UserRole.RECEPTIONIST, "/d
 
 # Names that would mean medical content (or intake secrets) reached a reply
 MEDICAL_FIELDS = frozenset(
-    {"transcript", "content", "ai_draft", "ai_model", "summary", "consent_given_at", "language", "token_hash"}
+    {
+        "transcript",
+        "content",
+        "ai_draft",
+        "ai_model",
+        "summary",
+        "consent_given_at",
+        "consent_version",
+        "language",
+        "token_hash",
+    }
 )
 NON_MEDICAL_AREAS = ("/reception", "/admin")
 TRANSCRIPT = [{"role": "patient", "text": "Sir mein dard hai"}]
@@ -174,6 +184,7 @@ async def test_real_reception_replies_never_show_intake_content(client, db):
         await client.get("/reception/appointments", headers=headers, params=day),
         await client.get(f"/reception/patients/{patient.id}", headers=headers),
         await client.get("/reception/patients", headers=headers),
+        await client.post(f"/reception/appointments/{appointment.id}/intake-link", headers=headers),
         await client.post(f"/reception/appointments/{appointment.id}/complete", headers=headers),
     ]
 

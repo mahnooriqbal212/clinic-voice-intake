@@ -1,7 +1,8 @@
 """Appointments: booking, listing, opening and status changes.
 
 Rules are checked in Python first, so users get a clear message before the database refuses. Every query here
-reads the intake's status column only, never the intake itself, so its encrypted transcript is never loaded.
+reads the intake's status only (worked out in SQL, so an ended link shows as expired), never the intake itself,
+so its encrypted transcript is never loaded.
 """
 
 import uuid
@@ -42,7 +43,7 @@ APPOINTMENT_VIEW_COLUMNS = (
     Patient.full_name.label("patient_name"),
     Patient.date_of_birth.label("patient_date_of_birth"),
     User.full_name.label("doctor_name"),
-    IntakeSession.status.label("intake_status"),
+    IntakeSession.effective_status.label("intake_status"),
 )
 
 

@@ -171,11 +171,11 @@ Key choices and why they were made.
 ### Reception and doctors
 - **Reception sees who and when, never what is wrong.** Reception registers patients (name, phone, date of
   birth), searches them by name, corrects typos, books, cancels and completes visits, and sees each visit's
-  intake status ("pending", "completed", or none yet). Phone is needed to send the intake link; date of birth
+  intake status ("pending", "in progress", "completed", "expired", "withdrawn", or none yet). Phone is needed to send the intake link; date of birth
   tells two patients with the same name apart. Neither is medical. No reception reply ever contains a
   transcript or a summary.
 - **The intake's content is never even loaded for these lists.** Appointment queries read the intake's status
-  column only, so the encrypted transcript is never fetched or decrypted for reception.
+  only, so the encrypted transcript is never fetched or decrypted for reception.
 - **A doctor sees only their own visits.** Every doctor query filters on the signed-in doctor's id, so another
   doctor's appointment replies "not found", exactly like one that does not exist.
 - **Name search ignores upper/lower case and treats % and _ as plain letters,** so typing "100%" finds "100%"
@@ -191,6 +191,30 @@ Key choices and why they were made.
   so a new endpoint is tested automatically, and a route that belongs to no known area fails the test. We
   proved it works by removing one role check on purpose and watching the right four cases fail. Another test
   reads every reception and admin reply model and fails if a medical field name ever appears.
+
+### Patient links and consent
+- **Patients have no account: they open a private link.** Reception makes the link for a scheduled visit with
+  one button and sends it to the patient. The link carries a random secret (256 bits, impossible to guess); the
+  database keeps only a fingerprint (hash) of it, so even a database leak gives nobody a working link.
+- **One button makes or replaces the link.** A lost link is simply replaced: the old one stops working at once,
+  and anything the patient already answered is kept. The link itself is shown only once and is never cached
+  (`Cache-Control: no-store`), logged or written to the audit log. No link for cancelled or completed visits, or
+  for a patient who already finished or withdrew consent.
+- **The secret stays out of logs.** In the link it sits in the address (`?t=...`); the patient page copies it into
+  its server memory and removes it from the address bar at once. Between the patient page and the API it travels
+  in its own header (`X-Intake-Token`), never in an address, because web servers write addresses to their logs.
+- **"Expired" is worked out, not stored by a timer job.** A link works for 24 hours. When anyone reads an intake,
+  the database compares the link's end time with the clock, so an ended link always shows as "expired", with no
+  background job that could stop or lag behind. The same rule exists once in Python and once in SQL, and tests
+  check both agree.
+- **Consent records which wording was accepted.** The consent text lives in the API in English, Urdu and Roman
+  Urdu with a version label; the time and the version are saved together (the database refuses one without the
+  other). The patient chooses their language at consent, and the database accepts only those three languages.
+- **A patient can withdraw consent.** Their answers are removed, the link stops, and reception sees "withdrawn".
+- **Two receptionists clicking at the same moment get a calm message** ("a link was just made, please refresh")
+  instead of an error, because the database allows only one intake per visit.
+- **Link actions are audited** (link made, link replaced, consent given, consent withdrawn), never with any medical
+  text and never with the link itself.
 
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this

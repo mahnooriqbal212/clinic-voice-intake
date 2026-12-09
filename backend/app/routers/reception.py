@@ -1,4 +1,5 @@
-"""Reception endpoints: doctors to book, patients, and appointments. Every endpoint here is for receptionists.
+"""Reception endpoints: doctors to book, patients, appointments and intake links. Every endpoint here is for
+receptionists.
 
 The role check sits on the router itself, so no endpoint in this file can forget it. Replies carry identity
 details and intake status only, never anything medical.
@@ -8,12 +9,14 @@ import uuid
 from http import HTTPStatus
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Appointment, AppointmentStatus, AuditAction, Patient, User, UserRole
 from app.db.session import DbSession
+from app.routers.headers import NO_STORE
 from app.schemas.appointments import NewAppointmentRequest, ReceptionAppointment, ReceptionAppointmentQuery
+from app.schemas.intake import IntakeLinkReply
 from app.schemas.patients import NewPatientRequest, PatientChanges, PatientListQuery, PatientPage, PatientView
 from app.schemas.staff import DoctorOption
 from app.security.dependencies import CurrentUser, require_role
@@ -25,6 +28,7 @@ from app.services.appointments import (
     list_active_doctors,
     list_appointment_views,
 )
+from app.services.intake_links import issue_intake_link
 from app.services.patients import audit_patient_action, create_patient, find_patients, get_patient, update_patient
 
 router = APIRouter(
@@ -142,3 +146,20 @@ async def complete_appointment(
 ) -> ReceptionAppointment:
     """Mark a scheduled visit as done."""
     return await move_appointment(appointment, AppointmentStatus.COMPLETED, user, db)
+
+
+# --- intake links ---
+
+
+@router.post("/appointments/{appointment_id}/intake-link")
+async def make_intake_link(
+    appointment: AppointmentInPath, user: CurrentUser, db: DbSession, response: Response
+) -> IntakeLinkReply:
+    """Make the patient's intake link for a scheduled visit, or a new one that replaces the old link at once.
+
+    The link is shown only in this reply. Answers and consent already given are kept.
+    """
+    reply = await issue_intake_link(db, user, appointment)
+    await db.commit()
+    response.headers.update(NO_STORE)
+    return reply

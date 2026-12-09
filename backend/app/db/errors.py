@@ -30,12 +30,17 @@ logger = logging.getLogger(__name__)
 
 DATABASE_UNAVAILABLE = "The database is not available right now. Please try again shortly."
 EMAIL_UNIQUE_RULE = "uq_users_email"  # name given by the naming convention in app/db/base.py
+ONE_INTAKE_PER_VISIT_RULE = "uq_intake_sessions_appointment_id"  # two links made for one visit at the same moment
 
 # Constraint or trigger name -> the error the user sees
 KNOWN_RULE_ERRORS: dict[str, tuple[type[AppError], str]] = {
     DOCTOR_CHECK_NAME: (BadRequestError, CHOOSE_A_DOCTOR),
     NO_OVERLAP_RULE: (ConflictError, "That time is already booked for this doctor."),
     EMAIL_UNIQUE_RULE: (ConflictError, "An account with this email already exists."),
+    ONE_INTAKE_PER_VISIT_RULE: (
+        ConflictError,
+        "A link was just made for this visit by someone else. Please refresh and try again.",
+    ),
 }
 
 # Connection lost or refused, statement timeout, deadlock, or no free connection in the pool in time

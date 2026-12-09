@@ -69,6 +69,27 @@ class PasswordChangeRequiredError(ForbiddenError):
     message = "Please choose a new password before continuing."
 
 
+class ConsentRequiredError(ForbiddenError):
+    """The patient has not accepted the consent yet; its own code lets the app show the consent screen."""
+
+    code = "consent_required"
+    message = "Please read and accept the consent before continuing."
+
+
+class IntakeLinkError(AppError):
+    """A patient link that is unknown, expired, finished or closed. Every case gets this same reply.
+
+    Not a subclass of UnauthorizedError: a patient link is not a Bearer login, so no WWW-Authenticate header.
+    """
+
+    status_code = HTTPStatus.UNAUTHORIZED
+    code = "intake_link_invalid"
+    message = (
+        "This link is no longer active. If you have already answered, there is nothing more to do. "
+        "Otherwise, please ask the clinic for a new link."
+    )
+
+
 class NotFoundError(AppError):
     """The thing you asked for does not exist (or you may not know it exists)."""
 

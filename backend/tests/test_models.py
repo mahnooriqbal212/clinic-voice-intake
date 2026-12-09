@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import ExcludeConstraint
 
 import app.db.models  # noqa: F401  (registers every table)
 from app.db.base import Base
-from app.db.models import ActorRole, Appointment, AuditLog, UserRole
+from app.db.models import ActorRole, Appointment, AuditAction, AuditLog, UserRole
 from app.db.types import EncryptedValue
 
 TABLES = Base.metadata.tables
@@ -46,6 +46,14 @@ def test_database_requires_consent_before_an_intake_starts():
     assert "ck_intake_sessions_consent_before_start" in check_names("intake_sessions")
 
 
+def test_consent_version_is_saved_with_consent_and_language_is_checked():
+    assert {
+        "ck_intake_sessions_consent_version_with_consent",
+        "ck_intake_sessions_language_is_supported",
+    } <= check_names("intake_sessions")
+    assert TABLES["intake_sessions"].c.consent_version.nullable is True
+
+
 def test_database_requires_a_doctor_and_time_for_approval():
     assert "ck_summaries_approval_has_doctor_and_time" in check_names("summaries")
 
@@ -69,6 +77,10 @@ def test_audit_log_rows_are_never_updated_and_hold_no_free_text():
 def test_audit_action_is_plain_text_so_new_actions_need_no_migration():
     action_type = AuditLog.__table__.c.action.type
     assert str(action_type.compile(dialect=postgresql.dialect())) == "VARCHAR(50)"
+
+
+def test_every_audit_action_fits_its_column():
+    assert all(len(action.value) <= AuditLog.__table__.c.action.type.length for action in AuditAction)
 
 
 def test_appointments_have_an_end_time_and_no_overlap_rule():

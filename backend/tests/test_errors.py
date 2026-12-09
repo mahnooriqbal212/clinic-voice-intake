@@ -7,7 +7,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from app.errors import AppError, NotFoundError, register_error_handlers
+from app.errors import (
+    AppError,
+    ConsentRequiredError,
+    ForbiddenError,
+    IntakeLinkError,
+    NotFoundError,
+    register_error_handlers,
+)
 
 FAKE_SECRET = "FAKE-SECRET-VALUE"
 FAKE_PASSWORD = "FAKE-PASSWORD-VALUE"
@@ -98,3 +105,16 @@ def test_wrong_method_keeps_allow_header(client):
     assert response.status_code == 405
     assert response.json()["error"]["code"] == "method_not_allowed"
     assert response.headers["allow"] == "POST"
+
+
+def test_intake_link_error_is_a_401_without_a_bearer_challenge():
+    error = IntakeLinkError()
+    assert error.status_code == 401
+    assert error.code == "intake_link_invalid"
+    assert error.headers is None  # a patient link is not a Bearer login
+
+
+def test_consent_required_is_a_forbidden_error_with_its_own_code():
+    error = ConsentRequiredError()
+    assert isinstance(error, ForbiddenError)
+    assert (error.status_code, error.code) == (403, "consent_required")

@@ -7,7 +7,7 @@ from psycopg import errors
 from sqlalchemy import text
 
 from app.db.ddl import DOCTOR_CHECK_NAME
-from app.db.models import AppointmentStatus, SummaryStatus, UserRole
+from app.db.models import AppointmentStatus, IntakeStatus, SummaryStatus, UserRole
 from tests.db_rows import (
     VISIT_START,
     add_appointment,
@@ -103,6 +103,56 @@ async def test_intake_cannot_start_without_consent(db):
     intake = await add_intake(db, appointment)
     error = await refused(
         db, lambda: db.execute(text("UPDATE intake_sessions SET status = 'in_progress' WHERE id = :id"), {"id": intake.id})
+    )
+    assert "consent_before_start" in error.diag.constraint_name
+
+
+async def test_consent_time_needs_a_consent_version(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE intake_sessions SET consent_given_at = now() WHERE id = :id"), {"id": intake.id})
+    )
+    assert "consent_version_with_consent" in error.diag.constraint_name
+
+
+async def test_consent_version_needs_a_consent_time(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE intake_sessions SET consent_version = 'v1' WHERE id = :id"), {"id": intake.id})
+    )
+    assert "consent_version_with_consent" in error.diag.constraint_name
+
+
+async def test_intake_with_consent_and_a_supported_language_is_saved(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    await db.execute(
+        text(
+            "UPDATE intake_sessions SET consent_given_at = now(), consent_version = 'v1', language = 'ur-roman', "
+            "status = 'withdrawn' WHERE id = :id"
+        ),
+        {"id": intake.id},
+    )
+    await db.refresh(intake)
+    assert (intake.status, intake.language) == (IntakeStatus.WITHDRAWN, "ur-roman")
+
+
+async def test_an_unsupported_language_is_refused(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE intake_sessions SET language = 'fr' WHERE id = :id"), {"id": intake.id})
+    )
+    assert "language_is_supported" in error.diag.constraint_name
+
+
+async def test_withdrawn_needs_consent(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    error = await refused(
+        db, lambda: db.execute(text("UPDATE intake_sessions SET status = 'withdrawn' WHERE id = :id"), {"id": intake.id})
     )
     assert "consent_before_start" in error.diag.constraint_name
 

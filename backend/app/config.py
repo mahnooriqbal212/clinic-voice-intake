@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     login_ip_max_attempts: PositiveInt = 50  # login attempts allowed from one IP address per window
     login_window_minutes: PositiveInt = 15  # the counting window for both limits above
 
+    # Patient link protection
+    patient_max_requests: PositiveInt = 300  # requests allowed for one intake per window
+    patient_ip_max_bad_links: PositiveInt = 30  # unknown or closed links allowed from one IP address per window
+    patient_window_minutes: PositiveInt = 15  # the counting window for both limits above
+
     # Databases (these URLs contain passwords, so they are secrets too)
     database_url: SecretStr
     redis_url: SecretStr
