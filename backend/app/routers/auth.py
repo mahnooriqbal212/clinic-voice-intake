@@ -37,7 +37,7 @@ async def login(body: LoginRequest, request: Request, db: DbSession, redis: Redi
     Too many attempts from one IP address, or a locked email, reply 429 with a Retry-After header.
     """
     user = await authenticate(db, redis, body.email, body.password, client_ip(request))
-    return build_token_response(user, issue_access_token(user.id, user.role))
+    return build_token_response(user, issue_access_token(user))
 
 
 @router.get("/me")
@@ -54,7 +54,7 @@ async def refresh(user: SignedInUser, claims: TokenClaimsDep) -> TokenResponse:
     has now, read from the database.
     """
     ensure_session_still_open(claims.auth_time)
-    return build_token_response(user, issue_access_token(user.id, user.role, auth_time=claims.auth_time))
+    return build_token_response(user, issue_access_token(user, auth_time=claims.auth_time))
 
 
 @router.post("/change-password")
@@ -67,8 +67,7 @@ async def change_password(
     """
     await change_own_password(db, redis, user, body.current_password, body.new_password)
     await db.commit()
-    await block_token(redis, claims)
-    return build_token_response(user, issue_access_token(user.id, user.role, auth_time=claims.auth_time))
+    return build_token_response(user, issue_access_token(user, auth_time=claims.auth_time))
 
 
 @router.post("/logout", status_code=HTTPStatus.NO_CONTENT)

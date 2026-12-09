@@ -11,7 +11,16 @@ from app.errors import TooManyRequestsError, UnauthorizedError
 from app.main import app
 from app.security.rate_limit import UNKNOWN_CLIENT, client_ip
 from app.services.auth import authenticate
-from app.services.login_guard import FAILURES_PREFIX, IP_PREFIX, LOCK_PREFIX, email_fingerprint, lock_key
+from app.services.login_guard import (
+    FAILURES_PREFIX,
+    IP_PREFIX,
+    LOCK_PREFIX,
+    clear_lock,
+    email_fingerprint,
+    failures_key,
+    lock_key,
+    lock_seconds_left,
+)
 from tests.db_rows import add_user, audit_entries
 
 pytestmark = pytest.mark.anyio
@@ -169,3 +178,36 @@ def test_client_ip_reads_the_connection_address():
 
 def test_client_ip_without_a_connection_address():
     assert client_ip(build_request(None)) == UNKNOWN_CLIENT
+
+
+# --- admin helpers: clear a lock, read lock times ---
+
+
+async def test_clear_lock_removes_the_lock_and_the_failure_count(redis):
+    await redis.set(lock_key("ali@clinic.test"), "1", ex=600)
+    await redis.set(failures_key("ali@clinic.test"), "3", ex=600)
+
+    await clear_lock(redis, "Ali@Clinic.test")
+
+    assert await redis.exists(lock_key("ali@clinic.test"), failures_key("ali@clinic.test")) == 0
+
+
+async def test_cleared_email_can_log_in_again(db, redis):
+    user = await add_user(db, password=PASSWORD)
+    await fail_until_locked(db, redis, user.email)
+
+    await clear_lock(redis, user.email)
+    assert (await authenticate(db, redis, user.email, PASSWORD, TEST_IP)).id == user.id
+
+
+async def test_lock_seconds_left_reads_every_email_in_order(redis):
+    await redis.set(lock_key("locked@clinic.test"), "1", ex=600)
+
+    seconds = await lock_seconds_left(redis, ["free@clinic.test", "locked@clinic.test"])
+
+    assert seconds[0] == 0
+    assert 590 <= seconds[1] <= 600
+
+
+async def test_lock_seconds_left_of_no_emails_is_empty(redis):
+    assert await lock_seconds_left(redis, []) == []

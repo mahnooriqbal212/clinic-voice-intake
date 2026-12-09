@@ -1,7 +1,5 @@
 """Tests for checking a staff login (real Postgres)."""
 
-from datetime import UTC, datetime
-
 import pytest
 from argon2 import PasswordHasher
 
@@ -9,7 +7,7 @@ import app.services.auth as auth_service
 from app.db.models import ActorRole, AuditAction, UserRole
 from app.errors import UnauthorizedError
 from app.security.passwords import verify_password
-from app.services.auth import LOGIN_FAILED_MESSAGE, authenticate, cut_off_existing_tokens, replace_password
+from app.services.auth import LOGIN_FAILED_MESSAGE, authenticate, replace_password, revoke_existing_tokens
 from tests.db_rows import add_user, audit_entries
 
 pytestmark = pytest.mark.anyio
@@ -98,17 +96,19 @@ async def test_weak_old_hash_is_upgraded_at_login(db, redis):
     assert verify_password(PASSWORD, doctor.password_hash)
 
 
-async def test_cutoff_is_stored_in_whole_seconds(db):
+async def test_revoking_raises_the_token_version_each_time(db):
     user = await add_user(db)
-    cut_off_existing_tokens(user, now=datetime(2026, 12, 8, 10, 0, 5, 987654, tzinfo=UTC))
-    assert user.tokens_valid_after == datetime(2026, 12, 8, 10, 0, 5, tzinfo=UTC)
+    assert user.token_version == 0
+    revoke_existing_tokens(user)
+    revoke_existing_tokens(user)
+    assert user.token_version == 2
 
 
 @pytest.mark.parametrize("temporary", [True, False])
-async def test_replace_password_sets_the_hash_flag_and_cutoff(db, temporary):
+async def test_replace_password_sets_the_hash_flag_and_version(db, temporary):
     user = await add_user(db)
     replace_password(user, "synthetic-new-password", temporary=temporary)
 
     assert verify_password("synthetic-new-password", user.password_hash)
     assert user.must_change_password is temporary
-    assert user.tokens_valid_after is not None
+    assert user.token_version == 1

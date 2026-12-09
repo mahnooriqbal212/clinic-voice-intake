@@ -148,13 +148,23 @@ Key choices and why they were made.
 - **A new or reset account must choose its own password at first login.** Until then it can only see who it
   is, renew its login, change its password or log out; everything else replies "Please choose a new password
   before continuing." After that, admin no longer knows anyone's password.
-- **Changing a password ends every older login at once,** on every device. Each account stores a "tokens valid
-  after" time, checked on the database lookup that already runs on every request, so it costs nothing extra.
-  The person who changed their password gets a fresh token in the same reply and keeps working.
+- **Changing a password ends every older login at once,** on every device. Each account has a "token version"
+  number, and every token carries the number from when it was made. A password change, reset or disable adds 1,
+  so every older token stops matching, like changing the number on a lock. The check runs on the database
+  lookup that already happens on every request, so it costs nothing extra. The person who changed their
+  password gets a fresh token in the same reply and keeps working.
+  *Found by our own tests:* the first design compared token times, which JWT stores in whole seconds, so a
+  token made in the same second as a reset slipped through. Someone refreshing a stolen token every second
+  could have survived a password reset. Version numbers have no such edge.
 - **Wrong "current password" guesses count toward the login lock,** so a stolen token cannot be used to guess
   the password without limit.
 - **Every endpoint group checks its role once, on the router** (`/admin/...` for admin, and so on), so a new
   endpoint cannot forget the check.
+- **Admin's staff list shows how long each locked login stays locked,** and admin can unlock it at once.
+  Disabling, re-enabling, resetting and unlocking are each written to the audit log.
+- **The audit log is read newest first, page by page,** using the entry number as a bookmark ("give me the 50
+  entries before number 1234"). This stays fast however long the log grows, and new entries never shift the
+  pages. It can be filtered by action, person, target and time, and it never contains medical details.
 - **No email package:** a small check (something@something.something, no spaces) is enough, because emails are
   only login names here and the app never sends mail.
 

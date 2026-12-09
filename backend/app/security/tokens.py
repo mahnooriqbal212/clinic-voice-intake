@@ -13,12 +13,12 @@ from typing import Any, NamedTuple
 import jwt
 
 from app.config import get_settings
-from app.db.models.user import UserRole
+from app.db.models.user import User, UserRole
 from app.errors import UnauthorizedError
 
 JWT_ALGORITHM = "HS256"
 # Decoding refuses a token that lacks any of these
-REQUIRED_CLAIMS = ("sub", "role", "iat", "exp", "jti", "auth_time")
+REQUIRED_CLAIMS = ("sub", "role", "iat", "exp", "jti", "auth_time", "ver")
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +31,7 @@ class TokenClaims:
     expires_at: datetime
     token_id: str  # the jti: a random id for this one token, so it can be revoked on its own
     auth_time: datetime  # when the person typed their password; renewals keep it
+    token_version: int  # the account's token_version when the token was made
 
 
 def to_timestamp(moment: datetime) -> int:
@@ -60,8 +61,11 @@ def token_expiry(now: datetime) -> datetime:
     return now + timedelta(minutes=get_settings().jwt_expire_minutes)
 
 
-def build_claims(user_id: uuid.UUID, role: UserRole, now: datetime, auth_time: datetime) -> dict[str, Any]:
-    """The token's contents: who, which role, when it was made, when it dies, its own id, and the login time."""
+def build_claims(
+    user_id: uuid.UUID, role: UserRole, now: datetime, auth_time: datetime, token_version: int = 0
+) -> dict[str, Any]:
+    """The token's contents: who, which role, when it was made, when it dies, its own id, the login time,
+    and the account's token version."""
     return {
         "sub": str(user_id),
         "role": role.value,
@@ -69,22 +73,38 @@ def build_claims(user_id: uuid.UUID, role: UserRole, now: datetime, auth_time: d
         "exp": to_timestamp(token_expiry(now)),
         "jti": uuid.uuid4().hex,
         "auth_time": to_timestamp(auth_time),
+        "ver": token_version,
     }
 
 
 def create_access_token(
-    user_id: uuid.UUID, role: UserRole, now: datetime | None = None, auth_time: datetime | None = None
+    user_id: uuid.UUID,
+    role: UserRole,
+    now: datetime | None = None,
+    auth_time: datetime | None = None,
+    token_version: int = 0,
 ) -> str:
     """Make a signed token. A fresh login leaves auth_time empty; a renewal passes the original login time."""
     now = now or datetime.now(UTC)
-    claims = build_claims(user_id, role, now, auth_time or now)
+    claims = build_claims(user_id, role, now, auth_time or now, token_version)
     return jwt.encode(claims, get_signing_key(), algorithm=JWT_ALGORITHM)
 
 
-def issue_access_token(user_id: uuid.UUID, role: UserRole, auth_time: datetime | None = None) -> IssuedToken:
-    """Make a token for now and report when it expires. Whole seconds, so expires_at matches the token exactly."""
+def issue_access_token(user: User, auth_time: datetime | None = None) -> IssuedToken:
+    """Make a token for this account now and report when it expires.
+
+    It carries the account's current role and token version. Whole seconds, so expires_at matches the token.
+    """
     now = datetime.now(UTC).replace(microsecond=0)
-    return IssuedToken(create_access_token(user_id, role, now, auth_time), token_expiry(now))
+    token = create_access_token(user.id, user.role, now, auth_time, user.token_version)
+    return IssuedToken(token, token_expiry(now))
+
+
+def read_version(value: Any) -> int:
+    """The token's version claim. Only a whole number is accepted (not true/false, text or a fraction)."""
+    if type(value) is not int:
+        raise TypeError("token version must be an integer")
+    return value
 
 
 def to_token_claims(payload: dict[str, Any]) -> TokenClaims:
@@ -96,6 +116,7 @@ def to_token_claims(payload: dict[str, Any]) -> TokenClaims:
         expires_at=from_timestamp(payload["exp"]),
         token_id=str(payload["jti"]),
         auth_time=from_timestamp(payload["auth_time"]),
+        token_version=read_version(payload["ver"]),
     )
 
 

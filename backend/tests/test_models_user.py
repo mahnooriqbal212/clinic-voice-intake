@@ -41,5 +41,7 @@ def test_new_accounts_need_no_password_change_by_default():
     assert str(default_sql) == "false"
 
 
-def test_token_cutoff_is_optional():
-    assert USERS.c.tokens_valid_after.nullable is True
+def test_token_version_starts_at_zero_and_is_required():
+    default_sql = USERS.c.token_version.server_default.arg.compile(dialect=postgresql.dialect())
+    assert str(default_sql) == "0"
+    assert USERS.c.token_version.nullable is False

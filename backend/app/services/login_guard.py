@@ -9,6 +9,7 @@ Failures are counted for unknown emails too, so a lock never reveals whether an 
 """
 
 import hashlib
+from collections.abc import Sequence
 
 from redis.asyncio import Redis
 
@@ -70,3 +71,20 @@ async def record_failure(redis: Redis, email: str) -> bool:
 async def clear_failures(redis: Redis, email: str) -> None:
     """Forget earlier failures after a successful login."""
     await redis.delete(failures_key(email))
+
+
+async def clear_lock(redis: Redis, email: str) -> None:
+    """End a lock early and forget earlier failures (admin unlock or password reset). One DEL for both keys."""
+    await redis.delete(lock_key(email), failures_key(email))
+
+
+async def lock_seconds_left(redis: Redis, emails: Sequence[str]) -> list[int]:
+    """How many seconds each email stays locked (0 when not locked), read in one round trip.
+
+    TTL answers -2 for a missing key, so anything below zero means "not locked".
+    """
+    async with redis.pipeline(transaction=False) as pipe:
+        for email in emails:
+            pipe.ttl(lock_key(email))
+        answers = await pipe.execute()
+    return [max(seconds, 0) for seconds in answers]

@@ -96,7 +96,10 @@ def test_token_missing_a_claim_is_refused(missing):
     assert_refused(sign(claims))
 
 
-@pytest.mark.parametrize(("claim", "bad_value"), [("sub", "not-a-uuid"), ("role", "nurse"), ("auth_time", "yesterday")])
+@pytest.mark.parametrize(
+    ("claim", "bad_value"),
+    [("sub", "not-a-uuid"), ("role", "nurse"), ("auth_time", "yesterday"), ("ver", "1"), ("ver", True), ("ver", 1.0)],
+)
 def test_token_with_a_malformed_claim_is_refused(claim, bad_value):
     assert_refused(sign(valid_claims() | {claim: bad_value}))
 
@@ -110,3 +113,8 @@ def test_refusal_says_only_please_log_in_again():
     with pytest.raises(UnauthorizedError) as caught:
         decode_access_token("not.a.token")
     assert caught.value.message == "Please log in again."
+
+
+def test_token_carries_the_token_version():
+    claims = decode_access_token(create_access_token(USER_ID, UserRole.DOCTOR, now=NOW, token_version=7))
+    assert claims.token_version == 7

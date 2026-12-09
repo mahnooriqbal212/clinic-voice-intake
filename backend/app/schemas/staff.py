@@ -67,3 +67,10 @@ class CreatedStaffAccount(TemporaryPasswordReply):
     """A new account and its temporary password."""
 
     account: StaffAccount
+
+
+class StaffListItem(BaseModel):
+    """One account in admin's staff list, with its login lock."""
+
+    account: StaffAccount
+    locked_seconds: int  # how long the login stays locked; 0 when it is not locked

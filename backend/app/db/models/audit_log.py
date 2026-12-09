@@ -34,7 +34,9 @@ class AuditAction(StrEnum):
     LOGOUT = "logout"
     ACCOUNT_CREATED = "account_created"
     ACCOUNT_DISABLED = "account_disabled"
+    ACCOUNT_ENABLED = "account_enabled"
     ACCOUNT_LOCKED = "account_locked"  # too many failed logins; the email waits before trying again
+    ACCOUNT_UNLOCKED = "account_unlocked"  # admin ended a lock early
     PASSWORD_RESET = "password_reset"  # admin gave the account a new temporary password
     PASSWORD_CHANGED = "password_changed"  # a staff member chose their own new password
     CONSENT_GIVEN = "consent_given"

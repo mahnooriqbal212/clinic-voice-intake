@@ -149,29 +149,30 @@ def test_require_role_needs_at_least_one_role():
         require_role()
 
 
-# --- token cut-off ---
+# --- token version ---
 
 
-async def test_token_issued_before_the_cutoff_is_refused(client, db):
+async def test_token_with_an_older_version_is_refused(client, db):
     doctor = await add_user(db)
-    cutoff = datetime.now(UTC).replace(microsecond=0)
-    old_token = bearer(create_access_token(doctor.id, DOCTOR, now=cutoff - timedelta(seconds=5)))
-    doctor.tokens_valid_after = cutoff
+    old_token = token_for(doctor)
+    doctor.token_version += 1
     await db.flush()
 
     assert_unauthorized(await client.get("/me", headers=old_token))
     assert_unauthorized(await client.get("/signed-in", headers=old_token))
 
 
-async def test_token_issued_at_or_after_the_cutoff_works(client, db):
+async def test_token_made_right_after_a_version_change_works(client, db):
     doctor = await add_user(db)
-    cutoff = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
-    doctor.tokens_valid_after = cutoff
+    doctor.token_version += 1
     await db.flush()
-
-    same_second = bearer(create_access_token(doctor.id, DOCTOR, now=cutoff))
-    assert (await client.get("/me", headers=same_second)).status_code == 200
     assert (await client.get("/me", headers=token_for(doctor))).status_code == 200
+
+
+async def test_token_with_a_version_the_account_never_had_is_refused(client, db):
+    doctor = await add_user(db)
+    future = bearer(create_access_token(doctor.id, DOCTOR, token_version=doctor.token_version + 1))
+    assert_unauthorized(await client.get("/me", headers=future))
 
 
 # --- temporary password gate ---

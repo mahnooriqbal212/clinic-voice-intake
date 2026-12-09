@@ -86,12 +86,13 @@ def ensure_session_still_open(auth_time: datetime, now: datetime | None = None) 
         raise UnauthorizedError(SESSION_ENDED_MESSAGE)
 
 
-def cut_off_existing_tokens(user: User, now: datetime | None = None) -> None:
+def revoke_existing_tokens(user: User) -> None:
     """Make every token issued to this account so far stop working on its next request.
 
-    Stored in whole seconds, like a token's issue time, so a token issued right after this call still works.
+    Raising the version is exact: a token made a moment later carries the new number and works, while every
+    older token, however recent, is refused.
     """
-    user.tokens_valid_after = (now or datetime.now(UTC)).replace(microsecond=0)
+    user.token_version += 1
 
 
 def replace_password(user: User, password: str, temporary: bool) -> None:
@@ -101,7 +102,7 @@ def replace_password(user: User, password: str, temporary: bool) -> None:
     """
     user.password_hash = hash_password(password)
     user.must_change_password = temporary
-    cut_off_existing_tokens(user)
+    revoke_existing_tokens(user)
 
 
 async def check_current_password(db: AsyncSession, redis: Redis, user: User, password: str) -> None:

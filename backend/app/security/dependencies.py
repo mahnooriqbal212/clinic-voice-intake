@@ -41,20 +41,20 @@ async def get_token_claims(
 TokenClaimsDep = Annotated[TokenClaims, Depends(get_token_claims)]
 
 
-def issued_before_cutoff(claims: TokenClaims, user: User) -> bool:
-    """True if the token was made before the account's token cut-off (a password change, reset or disable)."""
-    return user.tokens_valid_after is not None and claims.issued_at < user.tokens_valid_after
+def is_outdated(claims: TokenClaims, user: User) -> bool:
+    """True if the token was made under an older token version (before a password change, reset or disable)."""
+    return claims.token_version != user.token_version
 
 
 async def get_signed_in_user(claims: TokenClaimsDep, db: DbSession) -> User:
     """Return the logged-in staff member, loaded fresh from the database on every request.
 
-    Loading the row each time means a disabled account, a changed role or a token cut-off takes effect on the
-    very next request. An unknown user, a disabled account and a cut-off token all give the same 401 as a bad
-    token. A temporary password is still allowed here: use this only on the few endpoints such an account needs.
+    Loading the row each time means a disabled account, a changed role or a raised token version takes effect
+    on the very next request. An unknown user, a disabled account and an outdated token all give the same 401
+    as a bad token. A temporary password is still allowed here: use this only on the few endpoints such an account needs.
     """
     user = await db.get(User, claims.user_id)
-    if user is None or not user.is_active or issued_before_cutoff(claims, user):
+    if user is None or not user.is_active or is_outdated(claims, user):
         raise UnauthorizedError()
     return user
 
