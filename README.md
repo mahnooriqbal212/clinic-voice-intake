@@ -231,6 +231,28 @@ Key choices and why they were made.
 - **A fifth area in the whole-app access test:** staff logins never open patient endpoints, a patient link never
   opens a staff endpoint, and no patient reply model may ever contain identity details, ids or secrets.
 
+### Clinic guidelines and retrieval (RAG)
+- **The guidelines are our own synthetic documents** (`backend/guidelines/`): one general history-taking guide
+  and twelve guides for common complaints, such as headache, fever and chest pain. Each one lists the questions
+  to ask, and never what an answer means: no illness names, no treatments, no doses. Writing them ourselves
+  avoids the licence limits of official clinical texts. They are marked as demonstration material and need a
+  clinician's review before any real use.
+- **Questions about warning signs guide what to ask, nothing more.** Detecting an emergency is still the AI
+  emergency check's job, on every answer.
+- **English documents, multilingual search.** The assistant writes a short English search query whatever
+  language the patient speaks. The embedding model (Pinecone's `multilingual-e5-large`) understands Urdu too,
+  as a safety net.
+- **One chunk per section.** Each guide is split at its headings ("Onset", "Medicines"), so every stored piece
+  is one complete topic. Each piece has a stable id and a fingerprint of its text, so re-loading the guides
+  only sends changed pieces to Pinecone.
+- **Built with LangChain's Pinecone integration**, which fits the LangChain/LangGraph agent, wrapped in small
+  functions of our own.
+- **Few, short results.** Only the top 3 relevant pieces reach the AI, which keeps prompts small and cheap.
+  Repeated searches are answered from a 24-hour Redis cache. If Redis or Pinecone is unavailable, the intake
+  carries on with general questions instead of stopping.
+- **Privacy:** only a short topic query, such as "headache follow-up questions", is ever sent for search. The
+  patient's own words or name are never sent.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
