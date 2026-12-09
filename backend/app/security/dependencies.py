@@ -14,7 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.db.models import User, UserRole
 from app.db.redis import RedisClient
 from app.db.session import DbSession
-from app.errors import ForbiddenError, UnauthorizedError
+from app.errors import ForbiddenError, PasswordChangeRequiredError, UnauthorizedError
 from app.security.blocklist import is_token_blocked
 from app.security.tokens import TokenClaims, decode_access_token
 
@@ -41,15 +41,31 @@ async def get_token_claims(
 TokenClaimsDep = Annotated[TokenClaims, Depends(get_token_claims)]
 
 
-async def get_current_user(claims: TokenClaimsDep, db: DbSession) -> User:
+def issued_before_cutoff(claims: TokenClaims, user: User) -> bool:
+    """True if the token was made before the account's token cut-off (a password change, reset or disable)."""
+    return user.tokens_valid_after is not None and claims.issued_at < user.tokens_valid_after
+
+
+async def get_signed_in_user(claims: TokenClaimsDep, db: DbSession) -> User:
     """Return the logged-in staff member, loaded fresh from the database on every request.
 
-    Loading the row each time means a disabled account or a changed role takes effect on the very next request.
-    An unknown user and a disabled account give the same 401 as a bad token.
+    Loading the row each time means a disabled account, a changed role or a token cut-off takes effect on the
+    very next request. An unknown user, a disabled account and a cut-off token all give the same 401 as a bad
+    token. A temporary password is still allowed here: use this only on the few endpoints such an account needs.
     """
     user = await db.get(User, claims.user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or issued_before_cutoff(claims, user):
         raise UnauthorizedError()
+    return user
+
+
+SignedInUser = Annotated[User, Depends(get_signed_in_user)]
+
+
+async def get_current_user(user: SignedInUser) -> User:
+    """Return the logged-in staff member, refusing (403) an account that must still change its password."""
+    if user.must_change_password:
+        raise PasswordChangeRequiredError()
     return user
 
 

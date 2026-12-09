@@ -15,8 +15,9 @@ from app.db.models import User, UserRole
 from app.db.redis import get_redis
 from app.db.session import get_db
 from app.errors import register_error_handlers
-from app.security.dependencies import CurrentUser, require_role
+from app.security.dependencies import CurrentUser, SignedInUser, require_role
 from app.security.tokens import create_access_token
+from tests.auth_helpers import bearer, token_for
 from tests.conftest import FAKE_ENV
 from tests.db_rows import add_user
 
@@ -34,7 +35,7 @@ ROLE_MATRIX = [(role, path) for role in UserRole for path in ROUTE_ROLES]
 
 
 def build_test_app(db: AsyncSession, redis: Redis) -> FastAPI:
-    """An app with one endpoint per entry in ROUTE_ROLES, plus /me, using the test database and Redis."""
+    """An app with one endpoint per entry in ROUTE_ROLES, plus /me and /signed-in, using the test database and Redis."""
     app = FastAPI()
     register_error_handlers(app)
 
@@ -55,6 +56,10 @@ def build_test_app(db: AsyncSession, redis: Redis) -> FastAPI:
     async def me(user: CurrentUser) -> dict[str, str]:
         return {"id": str(user.id)}
 
+    @app.get("/signed-in")
+    async def signed_in(user: SignedInUser) -> dict[str, str]:
+        return {"id": str(user.id)}
+
     return app
 
 
@@ -63,14 +68,6 @@ async def client(db, redis) -> AsyncGenerator[httpx2.AsyncClient, None]:
     transport = httpx2.ASGITransport(app=build_test_app(db, redis))
     async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
         yield http
-
-
-def bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
-
-
-def token_for(user: User) -> dict[str, str]:
-    return bearer(create_access_token(user.id, user.role))
 
 
 def assert_unauthorized(response: httpx2.Response) -> None:
@@ -150,3 +147,60 @@ async def test_token_claiming_a_higher_role_gains_nothing(client, db):
 def test_require_role_needs_at_least_one_role():
     with pytest.raises(ValueError, match="at least one role"):
         require_role()
+
+
+# --- token cut-off ---
+
+
+async def test_token_issued_before_the_cutoff_is_refused(client, db):
+    doctor = await add_user(db)
+    cutoff = datetime.now(UTC).replace(microsecond=0)
+    old_token = bearer(create_access_token(doctor.id, DOCTOR, now=cutoff - timedelta(seconds=5)))
+    doctor.tokens_valid_after = cutoff
+    await db.flush()
+
+    assert_unauthorized(await client.get("/me", headers=old_token))
+    assert_unauthorized(await client.get("/signed-in", headers=old_token))
+
+
+async def test_token_issued_at_or_after_the_cutoff_works(client, db):
+    doctor = await add_user(db)
+    cutoff = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=5)
+    doctor.tokens_valid_after = cutoff
+    await db.flush()
+
+    same_second = bearer(create_access_token(doctor.id, DOCTOR, now=cutoff))
+    assert (await client.get("/me", headers=same_second)).status_code == 200
+    assert (await client.get("/me", headers=token_for(doctor))).status_code == 200
+
+
+# --- temporary password gate ---
+
+
+def assert_password_change_required(response: httpx2.Response) -> None:
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "password_change_required"
+
+
+async def test_temporary_password_blocks_normal_endpoints(client, db):
+    doctor = await add_user(db, role=DOCTOR)
+    doctor.must_change_password = True
+    await db.flush()
+
+    assert_password_change_required(await client.get("/me", headers=token_for(doctor)))
+    assert_password_change_required(await client.get("/doctor-only", headers=token_for(doctor)))
+
+
+async def test_temporary_password_still_reaches_signed_in_endpoints(client, db):
+    doctor = await add_user(db)
+    doctor.must_change_password = True
+    await db.flush()
+
+    response = await client.get("/signed-in", headers=token_for(doctor))
+    assert response.status_code == 200
+    assert response.json() == {"id": str(doctor.id)}
+
+
+async def test_signed_in_endpoints_still_refuse_disabled_accounts(client, db):
+    doctor = await add_user(db, is_active=False)
+    assert_unauthorized(await client.get("/signed-in", headers=token_for(doctor)))

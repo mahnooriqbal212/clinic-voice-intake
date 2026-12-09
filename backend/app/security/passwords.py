@@ -12,6 +12,10 @@ from argon2.exceptions import InvalidHashError, VerificationError
 
 # Longer input is refused before hashing, so nobody can keep the server busy hashing huge "passwords"
 PASSWORD_MAX_LENGTH = 128
+# The shortest password a person may choose for their own account
+MIN_PASSWORD_LENGTH = 12
+# 12 random bytes = 96 bits, written as 16 URL-safe characters
+TEMPORARY_PASSWORD_BYTES = 12
 
 
 @lru_cache
@@ -54,3 +58,8 @@ def verify_dummy_password(password: str) -> None:
     and the reply time alone would reveal which emails have accounts.
     """
     verify_password(password, get_dummy_hash())
+
+
+def new_temporary_password() -> str:
+    """A random one-time password for a new or reset account; the person must replace it at first login."""
+    return secrets.token_urlsafe(TEMPORARY_PASSWORD_BYTES)

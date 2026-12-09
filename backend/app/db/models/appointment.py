@@ -36,6 +36,8 @@ class Appointment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         # A doctor's day is read as "my appointments, in time order", so index both columns together
         Index("ix_appointments_doctor_id_scheduled_at", "doctor_id", "scheduled_at"),
+        # Reception reads every doctor's appointments in a time range
+        Index("ix_appointments_scheduled_at", "scheduled_at"),
         CheckConstraint("ends_at > scheduled_at", name="ends_after_start"),
         CheckConstraint(
             f"ends_at - scheduled_at <= interval '{MAX_APPOINTMENT_MINUTES} minutes'",

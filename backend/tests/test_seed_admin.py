@@ -4,10 +4,9 @@ import pytest
 
 from app.config import PLACEHOLDER, Settings
 from app.db.models import ActorRole, AuditAction, UserRole
-from app.security.passwords import PASSWORD_MAX_LENGTH, verify_password
+from app.security.passwords import MIN_PASSWORD_LENGTH, PASSWORD_MAX_LENGTH, verify_password
 from app.seed_admin import (
     ADMIN_FULL_NAME,
-    MIN_ADMIN_PASSWORD_LENGTH,
     SeedError,
     SeedResult,
     run,
@@ -74,7 +73,7 @@ async def test_email_of_a_non_admin_account_is_refused(db, monkeypatch):
         (ADMIN_EMAIL, None, "ADMIN_PASSWORD is missing"),
         (ADMIN_EMAIL, PLACEHOLDER, PLACEHOLDER),
         (ADMIN_EMAIL, f"{PLACEHOLDER}-but-longer", PLACEHOLDER),
-        (ADMIN_EMAIL, "s" * (MIN_ADMIN_PASSWORD_LENGTH - 1), "characters long"),
+        (ADMIN_EMAIL, "s" * (MIN_PASSWORD_LENGTH - 1), "characters long"),
         (ADMIN_EMAIL, "s" * (PASSWORD_MAX_LENGTH + 1), "characters long"),
     ],
 )

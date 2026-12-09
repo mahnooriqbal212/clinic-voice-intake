@@ -1,53 +1,26 @@
-"""Staff login endpoints: log in, see who is logged in, renew the token, log out."""
+"""Staff login endpoints: log in, see who is logged in, renew the token, change password, log out.
 
-import uuid
-from datetime import datetime
+These endpoints use SignedInUser, so an account with a temporary password can still reach them (it needs them
+to choose a new password). Every other endpoint uses CurrentUser, which refuses such an account.
+"""
+
 from http import HTTPStatus
-from typing import Literal
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field
 
-from app.db.models import AuditAction, User, UserRole
-from app.db.models.user import EMAIL_MAX_LENGTH
+from app.db.models import AuditAction, User
 from app.db.redis import RedisClient
 from app.db.session import DbSession
+from app.schemas.auth import ChangePasswordRequest, LoginRequest, TokenResponse
+from app.schemas.staff import StaffProfile
 from app.security.blocklist import block_token
-from app.security.dependencies import CurrentUser, TokenClaimsDep
-from app.security.passwords import PASSWORD_MAX_LENGTH
+from app.security.dependencies import SignedInUser, TokenClaimsDep
 from app.security.rate_limit import client_ip
 from app.security.tokens import IssuedToken, issue_access_token
 from app.services.audit import record_staff_action
-from app.services.auth import authenticate, ensure_session_still_open
+from app.services.auth import authenticate, change_own_password, ensure_session_still_open
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-
-class LoginRequest(BaseModel):
-    """What the login form sends. Length limits stop oversized input before any work is done."""
-
-    email: str = Field(min_length=3, max_length=EMAIL_MAX_LENGTH)
-    password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
-
-
-class StaffProfile(BaseModel):
-    """The safe public view of a staff account (never the password hash)."""
-
-    model_config = ConfigDict(from_attributes=True)  # can be built straight from a User row
-
-    id: uuid.UUID
-    email: str
-    full_name: str
-    role: UserRole
-
-
-class TokenResponse(BaseModel):
-    """A new token, when it expires, and who it belongs to."""
-
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    expires_at: datetime  # the client renews shortly before this moment
-    user: StaffProfile
 
 
 def build_token_response(user: User, issued: IssuedToken) -> TokenResponse:
@@ -68,13 +41,13 @@ async def login(body: LoginRequest, request: Request, db: DbSession, redis: Redi
 
 
 @router.get("/me")
-async def read_me(user: CurrentUser) -> StaffProfile:
+async def read_me(user: SignedInUser) -> StaffProfile:
     """Show who is logged in."""
     return StaffProfile.model_validate(user)
 
 
 @router.post("/refresh")
-async def refresh(user: CurrentUser, claims: TokenClaimsDep) -> TokenResponse:
+async def refresh(user: SignedInUser, claims: TokenClaimsDep) -> TokenResponse:
     """Swap a still-valid token for a fresh one, keeping the original login time.
 
     Refused once the session is older than SESSION_MAX_HOURS. The new token carries the role the account
@@ -84,8 +57,22 @@ async def refresh(user: CurrentUser, claims: TokenClaimsDep) -> TokenResponse:
     return build_token_response(user, issue_access_token(user.id, user.role, auth_time=claims.auth_time))
 
 
+@router.post("/change-password")
+async def change_password(
+    body: ChangePasswordRequest, user: SignedInUser, claims: TokenClaimsDep, db: DbSession, redis: RedisClient
+) -> TokenResponse:
+    """Replace your own password. Every earlier token stops working; the reply carries a fresh one.
+
+    A wrong current password replies 400 and counts toward the login lock.
+    """
+    await change_own_password(db, redis, user, body.current_password, body.new_password)
+    await db.commit()
+    await block_token(redis, claims)
+    return build_token_response(user, issue_access_token(user.id, user.role, auth_time=claims.auth_time))
+
+
 @router.post("/logout", status_code=HTTPStatus.NO_CONTENT)
-async def logout(user: CurrentUser, claims: TokenClaimsDep, db: DbSession, redis: RedisClient) -> None:
+async def logout(user: SignedInUser, claims: TokenClaimsDep, db: DbSession, redis: RedisClient) -> None:
     """Stop this token at once (blocklist) and record the logout in the audit log."""
     await block_token(redis, claims)
     record_staff_action(db, user, AuditAction.LOGOUT)

@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import ExcludeConstraint
 
 import app.db.models  # noqa: F401  (registers every table)
 from app.db.base import Base
-from app.db.models import ActorRole, AuditLog, UserRole
+from app.db.models import ActorRole, Appointment, AuditLog, UserRole
 from app.db.types import EncryptedValue
 
 TABLES = Base.metadata.tables
@@ -90,3 +90,8 @@ def test_intake_keeps_only_a_unique_token_hash_and_an_expiry():
     assert intakes.c.token_expires_at.nullable is False
     assert "token" not in intakes.c  # never the raw token
     assert "ck_intake_sessions_token_hash_is_sha256_hex" in check_names("intake_sessions")
+
+
+def test_appointments_can_be_read_by_time_range_alone():
+    indexes = {index.name: [column.name for column in index.columns] for index in Appointment.__table__.indexes}
+    assert indexes["ix_appointments_scheduled_at"] == ["scheduled_at"]

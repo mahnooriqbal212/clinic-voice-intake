@@ -15,12 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import PLACEHOLDER, Settings, get_settings
 from app.db.models import ActorRole, AuditAction, User, UserRole
 from app.db.session import close_engine, get_session_factory
-from app.security.passwords import PASSWORD_MAX_LENGTH, hash_password
+from app.security.passwords import MIN_PASSWORD_LENGTH, PASSWORD_MAX_LENGTH, hash_password
 from app.services.audit import record_audit
 from app.services.auth import find_user_by_email
 
 ADMIN_FULL_NAME = "Clinic Admin"
-MIN_ADMIN_PASSWORD_LENGTH = 12
 
 
 class SeedError(Exception):
@@ -41,9 +40,9 @@ def read_admin_credentials(settings: Settings) -> tuple[str, str]:
     password = settings.admin_password.get_secret_value()
     if PLACEHOLDER in password:
         raise SeedError(f"ADMIN_PASSWORD still contains '{PLACEHOLDER}'. Choose a real password.")
-    if not MIN_ADMIN_PASSWORD_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
+    if not MIN_PASSWORD_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         raise SeedError(
-            f"ADMIN_PASSWORD must be {MIN_ADMIN_PASSWORD_LENGTH} to {PASSWORD_MAX_LENGTH} characters long."
+            f"ADMIN_PASSWORD must be {MIN_PASSWORD_LENGTH} to {PASSWORD_MAX_LENGTH} characters long."
         )
     return settings.admin_email, password
 

@@ -138,6 +138,26 @@ Key choices and why they were made.
   skipping the security checks.
 - **Every Redis key expires by itself**, and tests run against a real Redis test database, never an imitation.
 
+### Staff accounts and passwords
+- **Admin manages doctor and receptionist accounts only.** No API call can create, disable or reset an admin
+  account, so a stolen admin login cannot create more admins, and admin can never lock themselves out by
+  mistake. The first admin comes from a one-off setup script.
+- **The server makes the temporary password, not the admin.** It is random (16 characters), shown once in the
+  reply, never logged, and the reply tells browsers not to cache it. Admin-typed passwords tend to be weak and
+  reused.
+- **A new or reset account must choose its own password at first login.** Until then it can only see who it
+  is, renew its login, change its password or log out; everything else replies "Please choose a new password
+  before continuing." After that, admin no longer knows anyone's password.
+- **Changing a password ends every older login at once,** on every device. Each account stores a "tokens valid
+  after" time, checked on the database lookup that already runs on every request, so it costs nothing extra.
+  The person who changed their password gets a fresh token in the same reply and keeps working.
+- **Wrong "current password" guesses count toward the login lock,** so a stolen token cannot be used to guess
+  the password without limit.
+- **Every endpoint group checks its role once, on the router** (`/admin/...` for admin, and so on), so a new
+  endpoint cannot forget the check.
+- **No email package:** a small check (something@something.something, no spaces) is enough, because emails are
+  only login names here and the app never sends mail.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a

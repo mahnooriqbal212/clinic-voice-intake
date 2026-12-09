@@ -1,8 +1,9 @@
 """Staff accounts: admin, doctors and receptionists. Patients never have an account."""
 
+from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import String, true
+from sqlalchemy import String, false, true
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import NAME_MAX_LENGTH, Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -36,6 +37,10 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     role: Mapped[UserRole] = mapped_column(db_enum(UserRole, "user_role"))
     # A disabled account keeps its history but can no longer log in
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # True while the account still uses a temporary password set by admin
+    must_change_password: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Tokens issued before this moment are refused (set on password change, reset and disable)
+    tokens_valid_after: Mapped[datetime | None]
 
     @validates("email")
     def normalize_email(self, _key: str, email: str) -> str:

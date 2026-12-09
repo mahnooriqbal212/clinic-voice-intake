@@ -5,8 +5,10 @@ import time
 from argon2 import PasswordHasher
 
 from app.security.passwords import (
+    MIN_PASSWORD_LENGTH,
     get_dummy_hash,
     hash_password,
+    new_temporary_password,
     needs_rehash,
     verify_dummy_password,
     verify_password,
@@ -70,3 +72,11 @@ def test_dummy_check_takes_about_as_long_as_a_real_check():
     dummy_seconds = time.perf_counter() - start
 
     assert dummy_seconds > real_seconds / 3  # same order of time, with room for a busy machine
+
+
+def test_temporary_passwords_are_long_random_and_url_safe():
+    passwords = {new_temporary_password() for _ in range(20)}
+    assert len(passwords) == 20
+    for password in passwords:
+        assert len(password) == 16 >= MIN_PASSWORD_LENGTH
+        assert password.replace("-", "").replace("_", "").isalnum()

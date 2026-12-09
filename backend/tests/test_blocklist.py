@@ -12,6 +12,7 @@ from app.db.redis import get_redis
 from app.main import app
 from app.security.blocklist import BLOCKLIST_PREFIX, block_token, blocklist_key, is_token_blocked, seconds_left
 from app.security.tokens import create_access_token, decode_access_token
+from tests.auth_helpers import bearer
 from tests.db_rows import add_user
 
 pytestmark = pytest.mark.anyio
@@ -24,10 +25,6 @@ def claims_for_new_token():
 @pytest.fixture
 def client(app_client: httpx2.AsyncClient) -> httpx2.AsyncClient:
     return app_client
-
-
-def bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
 
 
 # --- the blocklist itself ---

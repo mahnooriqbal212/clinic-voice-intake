@@ -32,5 +32,14 @@ def test_new_accounts_are_active_by_default():
 
 
 def test_required_fields_cannot_be_empty():
-    for name in ("email", "password_hash", "full_name", "role", "is_active"):
+    for name in ("email", "password_hash", "full_name", "role", "is_active", "must_change_password"):
         assert USERS.c[name].nullable is False, name
+
+
+def test_new_accounts_need_no_password_change_by_default():
+    default_sql = USERS.c.must_change_password.server_default.arg.compile(dialect=postgresql.dialect())
+    assert str(default_sql) == "false"
+
+
+def test_token_cutoff_is_optional():
+    assert USERS.c.tokens_valid_after.nullable is True

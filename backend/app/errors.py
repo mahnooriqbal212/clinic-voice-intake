@@ -62,6 +62,13 @@ class ForbiddenError(AppError):
     message = "You do not have permission to do this."
 
 
+class PasswordChangeRequiredError(ForbiddenError):
+    """The account still uses a temporary password; its own code lets the app show the change screen."""
+
+    code = "password_change_required"
+    message = "Please choose a new password before continuing."
+
+
 class NotFoundError(AppError):
     """The thing you asked for does not exist (or you may not know it exists)."""
 
