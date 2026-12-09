@@ -13,7 +13,8 @@ from app.db.errors import register_database_error_handler
 from app.db.redis import close_redis, register_redis_error_handler
 from app.db.session import close_engine
 from app.errors import register_error_handlers
-from app.routers import admin, auth, doctor, health, reception
+from app.routers import admin, auth, doctor, health, patient, reception
+from app.security.patient_access import INTAKE_TOKEN_HEADER
 
 # Load settings now, so a missing one stops the app at startup and not in the middle of a request
 settings = get_settings()
@@ -38,7 +39,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", INTAKE_TOKEN_HEADER],
 )
 
 app.include_router(health.router)
@@ -46,6 +47,7 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(reception.router)
 app.include_router(doctor.router)
+app.include_router(patient.router)
 
 
 @app.get("/docs", include_in_schema=False)

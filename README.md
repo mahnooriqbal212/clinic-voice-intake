@@ -215,6 +215,21 @@ Key choices and why they were made.
   instead of an error, because the database allows only one intake per visit.
 - **Link actions are audited** (link made, link replaced, consent given, consent withdrawn), never with any medical
   text and never with the link itself.
+- **The patient sees only what tells them the link is theirs:** the visit time, the doctor's name, the intake status
+  and the consent text. Never their phone, date of birth or full name, and no record ids at all: the link's
+  secret is the only key, so there is no id in any address to try someone else's intake.
+- **Every bad link gets the same reply**, whether it is unknown, expired, finished, withdrawn or its visit was
+  cancelled, so nobody can learn why a link failed. The message is kind to a patient who just finished and
+  pressed refresh.
+- **Rate limits that never slow down real patients.** All patient traffic reaches the API through the same
+  frontend server, so it all shares one IP address. A normal per-address limit would block every patient at
+  once. Instead, each intake has its own request limit, and per address only *bad* links are counted. A working
+  link always gets through. Every limit lives in Redis and expires by itself; no part of a link is stored there.
+- **Consent proves which wording was accepted:** the patient's page sends back the version of the text it showed,
+  and an outdated version is refused. Two clicks at the same moment cannot record consent twice: the row is
+  locked while it is updated.
+- **A fifth area in the whole-app access test:** staff logins never open patient endpoints, a patient link never
+  opens a staff endpoint, and no patient reply model may ever contain identity details, ids or secrets.
 
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this

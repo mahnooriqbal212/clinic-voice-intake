@@ -86,6 +86,17 @@ async def add_intake(
     return intake
 
 
+async def add_patient_link(
+    db: AsyncSession, expires_in: timedelta = LINK_LIFETIME, start: datetime = VISIT_START
+) -> tuple[IntakeSession, str]:
+    """A visit with an intake, and the raw token of its working link (only the hash is stored)."""
+    doctor = await add_user(db)
+    patient = await add_patient(db, created_by=doctor)
+    appointment = await add_appointment(db, patient, doctor, start=start)
+    token, token_hash = new_intake_token()
+    return await add_intake(db, appointment, token_hash=token_hash, expires_in=expires_in), token
+
+
 async def add_summary(db: AsyncSession, intake: IntakeSession) -> Summary:
     summary = Summary.from_ai_draft(intake.id, AI_DRAFT, ai_model="test-model")
     db.add(summary)
