@@ -124,3 +124,27 @@ def test_patient_link_limits_must_be_positive(monkeypatch, name):
     set_env(monkeypatch, **{name: "0"})
     with pytest.raises(ValidationError, match=name):
         Settings()
+
+
+def test_guideline_search_defaults():
+    settings = Settings()
+    assert settings.pinecone_api_key is None
+    assert settings.pinecone_namespace == "guidelines-development"
+    assert settings.pinecone_timeout_seconds == 5
+    assert settings.retrieval_top_k == 3
+    assert settings.retrieval_cache_hours == 24
+    assert 0 <= settings.retrieval_min_score <= 1
+
+
+@pytest.mark.parametrize("score", ["-0.1", "1.5"])
+def test_min_score_must_be_between_zero_and_one(monkeypatch, score):
+    set_env(monkeypatch, retrieval_min_score=score)
+    with pytest.raises(ValidationError, match="retrieval_min_score"):
+        Settings()
+
+
+@pytest.mark.parametrize("name", ["retrieval_top_k", "retrieval_cache_hours", "pinecone_timeout_seconds"])
+def test_guideline_search_numbers_must_be_positive(monkeypatch, name):
+    set_env(monkeypatch, **{name: "0"})
+    with pytest.raises(ValidationError, match=name):
+        Settings()

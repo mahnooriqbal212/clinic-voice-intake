@@ -37,6 +37,9 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")  # not an app setting, s
 TEST_DATABASE_SUFFIX = "_test"  # the schema is wiped on every run, so only a *_test database is allowed
 TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL")
 TEST_REDIS_DATABASE = "/15"  # Redis is emptied in every test, so only database 15 is allowed (the app uses 0)
+# The live Pinecone test is opt-in: only then is the real key kept aside, before the cleanup below removes it
+RUN_LIVE_PINECONE = os.environ.get("RUN_LIVE_PINECONE") == "1"
+LIVE_PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY") if RUN_LIVE_PINECONE else None
 
 
 def use_only_fake_settings() -> None:

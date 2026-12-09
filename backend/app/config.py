@@ -2,10 +2,10 @@
 
 from enum import StrEnum
 from functools import lru_cache
-from typing import Self
+from typing import Annotated, Self
 
 from cryptography.fernet import Fernet
-from pydantic import PositiveInt, SecretStr, field_validator, model_validator
+from pydantic import Field, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER = "change-me"  # the dummy value used in .env.example
@@ -64,7 +64,16 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     pinecone_api_key: SecretStr | None = None
+
+    # Guideline search (Pinecone)
     pinecone_index: str = "clinic-guidelines"
+    pinecone_namespace: str = "guidelines-development"  # one namespace per environment inside the same index
+    pinecone_cloud: str = "aws"  # where a missing index is created
+    pinecone_region: str = "us-east-1"
+    pinecone_timeout_seconds: PositiveInt = 5  # longest wait for one Pinecone call before giving up
+    retrieval_top_k: PositiveInt = 3  # guideline pieces returned per search
+    retrieval_min_score: Annotated[float, Field(ge=0, le=1)] = 0.83  # e5 scores: on-topic about 0.86+, unrelated about 0.79-
+    retrieval_cache_hours: PositiveInt = 24  # how long a search result is reused from Redis
 
     # LangSmith tracing (off by default; traces must never contain personal details)
     langsmith_tracing: bool = False

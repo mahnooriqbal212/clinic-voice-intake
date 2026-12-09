@@ -246,10 +246,16 @@ Key choices and why they were made.
   is one complete topic. Each piece has a stable id and a fingerprint of its text, so re-loading the guides
   only sends changed pieces to Pinecone.
 - **Built with LangChain's Pinecone integration**, which fits the LangChain/LangGraph agent, wrapped in small
-  functions of our own.
+  functions of our own. While building we found a bug in it: its async search marked the question as a
+  "document", which the e5 model treats differently (a live check showed the vector was off). A three-line
+  subclass fixes it, and a live test proves the fix.
+- **The minimum match score was chosen from real searches, not guessed.** On-topic English questions scored
+  0.86–0.90, unrelated ones ("how to bake bread") 0.77–0.79, so pieces below 0.83 are dropped. A Roman Urdu query
+  found the wrong guides, which is why the assistant always searches with a short English topic.
 - **Few, short results.** Only the top 3 relevant pieces reach the AI, which keeps prompts small and cheap.
-  Repeated searches are answered from a 24-hour Redis cache. If Redis or Pinecone is unavailable, the intake
-  carries on with general questions instead of stopping.
+  Repeated searches are answered from a 24-hour Redis cache (stored under a fingerprint of the query, never the
+  query text), which the load command empties whenever a guide changes. If Redis or Pinecone is unavailable, the
+  intake carries on with general questions instead of stopping.
 - **Privacy:** only a short topic query, such as "headache follow-up questions", is ever sent for search. The
   patient's own words or name are never sent.
 
@@ -282,6 +288,13 @@ docker compose exec backend python -m app.seed_admin
 ```
 Running it again is safe: an existing admin is left unchanged.
 
+Load the clinic guidelines into Pinecone (after setting `PINECONE_API_KEY` in `.env`):
+```bash
+docker compose exec backend python -m app.ingest_guidelines                      # create the index, sync the guides
+docker compose exec backend python -m app.search_guidelines "fever questions"    # try a search, see the scores
+```
+Running the ingest again is safe: only new or edited sections are sent, removed sections are deleted.
+
 ## Database migrations
 Table changes are versioned with Alembic (`backend/alembic/`). Each migration has an `upgrade` and a `downgrade`.
 ```bash
@@ -300,6 +313,12 @@ docker compose exec backend pytest
 Tests run against a real Postgres test database and a separate Redis database, never the development data.
 They include a whole-app access matrix: every endpoint × every role, plus "no medical fields" checks for reception
 and admin.
+
+Pinecone is replaced by a small in-memory fake in normal test runs. Two live tests against the real service run only
+when asked (they use their own namespace and delete it afterwards):
+```bash
+docker compose exec -e RUN_LIVE_PINECONE=1 backend pytest -v tests/test_pinecone_live.py
+```
 
 ## Deployment
 Render (backend and frontend, Docker) · Neon (PostgreSQL) · Upstash (Redis) · Pinecone ·
