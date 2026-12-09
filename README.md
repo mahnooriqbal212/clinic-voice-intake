@@ -168,6 +168,30 @@ Key choices and why they were made.
 - **No email package:** a small check (something@something.something, no spaces) is enough, because emails are
   only login names here and the app never sends mail.
 
+### Reception and doctors
+- **Reception sees who and when, never what is wrong.** Reception registers patients (name, phone, date of
+  birth), searches them by name, corrects typos, books, cancels and completes visits, and sees each visit's
+  intake status ("pending", "completed", or none yet). Phone is needed to send the intake link; date of birth
+  tells two patients with the same name apart. Neither is medical. No reception reply ever contains a
+  transcript or a summary.
+- **The intake's content is never even loaded for these lists.** Appointment queries read the intake's status
+  column only, so the encrypted transcript is never fetched or decrypted for reception.
+- **A doctor sees only their own visits.** Every doctor query filters on the signed-in doctor's id, so another
+  doctor's appointment replies "not found", exactly like one that does not exist.
+- **Name search ignores upper/lower case and treats % and _ as plain letters,** so typing "100%" finds "100%"
+  instead of matching everything. Phone and date of birth are encrypted, so they are never searched or sorted.
+- **Lists are read the way each one is used:** patients page by page in name order; appointments for a time
+  range of at most 31 days (sent with a time zone, so "today" is worked out by the app showing it). A range with
+  more than 500 visits asks for a shorter range instead of silently cutting the list short.
+- **Status changes go one way:** scheduled → cancelled or completed. Rescheduling is cancel + book again, so the
+  history stays honest and a cancelled time is free to book.
+- **Opening one patient or one appointment is audited, listing is not,** so the log shows who looked at whose
+  record without being buried under every list refresh.
+- **One test checks every endpoint of the app for every role.** It reads the endpoint list from the app itself,
+  so a new endpoint is tested automatically, and a route that belongs to no known area fails the test. We
+  proved it works by removing one role check on purpose and watching the right four cases fail. Another test
+  reads every reception and admin reply model and fails if a medical field name ever appears.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
@@ -212,6 +236,9 @@ version starts. If a migration fails, the deploy stops and the running version i
 ```bash
 docker compose exec backend pytest
 ```
+Tests run against a real Postgres test database and a separate Redis database, never the development data.
+They include a whole-app access matrix: every endpoint × every role, plus "no medical fields" checks for reception
+and admin.
 
 ## Deployment
 Render (backend and frontend, Docker) · Neon (PostgreSQL) · Upstash (Redis) · Pinecone ·

@@ -46,7 +46,9 @@ class EncryptedValue[T](TypeDecorator[T]):
     """
 
     impl = Text  # encrypted text is longer than the original, so use Postgres TEXT (no length limit)
-    cache_ok = True  # no per-column settings, so SQLAlchemy may reuse compiled queries safely
+    # No per-column settings, so SQLAlchemy may reuse compiled queries safely. SQLAlchemy reads this flag
+    # from each class's own body only, so every subclass repeats it
+    cache_ok = True
 
     def to_text(self, value: T) -> str:
         raise NotImplementedError
@@ -66,6 +68,8 @@ class EncryptedValue[T](TypeDecorator[T]):
 class EncryptedText(EncryptedValue[str]):
     """Encrypted column for text, such as a phone number or a transcript."""
 
+    cache_ok = True
+
     def to_text(self, value: str) -> str:
         return value
 
@@ -75,6 +79,8 @@ class EncryptedText(EncryptedValue[str]):
 
 class EncryptedDate(EncryptedValue[date]):
     """Encrypted column for a date, stored as ISO text (2001-03-25) before encryption."""
+
+    cache_ok = True
 
     def to_text(self, value: date) -> str:
         return value.isoformat()
@@ -92,6 +98,8 @@ class EncryptedJSON(EncryptedValue[JSONValue]):
     Changes made inside a loaded dict or list are not noticed by SQLAlchemy: assign a new value
     (session_row.transcript = [*old_turns, new_turn]) so the change is saved.
     """
+
+    cache_ok = True
 
     def to_text(self, value: JSONValue) -> str:
         return json.dumps(value, ensure_ascii=False)  # keep Urdu letters readable inside the JSON

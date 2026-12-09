@@ -59,3 +59,9 @@ def test_column_is_postgres_text():
 def test_json_is_encrypted_as_a_whole():
     stored, _ = save_then_load(EncryptedJSON(), {"chief_complaint": "Headache"})
     assert "Headache" not in stored and "chief_complaint" not in stored
+
+
+@pytest.mark.parametrize("column_type", EncryptedValue.__subclasses__())
+def test_every_encrypted_type_allows_query_caching(column_type):
+    # SQLAlchemy reads cache_ok from the class itself, not from its parent
+    assert column_type.__dict__.get("cache_ok") is True

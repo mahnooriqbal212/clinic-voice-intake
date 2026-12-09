@@ -69,6 +69,15 @@ class CreatedStaffAccount(TemporaryPasswordReply):
     account: StaffAccount
 
 
+class DoctorOption(BaseModel):
+    """A doctor reception can book: just enough to show in a list."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    full_name: str
+
+
 class StaffListItem(BaseModel):
     """One account in admin's staff list, with its login lock."""
 
