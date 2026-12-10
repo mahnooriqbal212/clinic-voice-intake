@@ -1,0 +1,63 @@
+# Render Blueprint: the two web services of the clinic app, built from this repo's Dockerfiles.
+# Secret values are never written here: "sync: false" makes Render ask for them in its dashboard
+# when the Blueprint is first created. Settings not listed use the defaults in backend/app/config.py.
+services:
+  # The FastAPI backend, next to the database, Redis, Pinecone and the AI providers (US East)
+  - type: web
+    name: clinic-voice-intake-api
+    runtime: docker
+    rootDir: backend            # only changes inside backend/ redeploy this service
+    region: virginia
+    plan: free
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass   # deploy a commit only after its GitHub Actions checks pass
+    envVars:
+      - key: APP_ENV
+        value: production       # turns on the refusal of placeholder and short secrets
+      - key: FRONTEND_ORIGIN
+        sync: false             # the frontend's https address (CORS and patient links)
+      - key: JWT_SECRET
+        generateValue: true     # Render makes a random 256-bit value; nobody ever sees or copies it
+      - key: ENCRYPTION_KEY
+        sync: false             # a Fernet key, made by hand and kept in a password manager
+      - key: DATABASE_URL
+        sync: false             # Neon, postgresql+psycopg://...?sslmode=require
+      - key: REDIS_URL
+        sync: false             # Upstash, rediss://...
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: PINECONE_INDEX
+        value: clinic-guidelines
+      - key: PINECONE_NAMESPACE
+        value: guidelines-production
+      - key: LANGSMITH_TRACING
+        value: "false"
+      - key: LANGSMITH_PROJECT
+        value: clinic-voice-intake-production
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"              # only Render's proxy can reach the service; see the client-IP notes in README
+
+  # The Streamlit app, near patients and staff (Singapore)
+  - type: web
+    name: clinic-voice-intake
+    runtime: docker
+    rootDir: frontend
+    region: singapore
+    plan: free
+    healthCheckPath: /_stcore/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: BACKEND_URL
+        sync: false             # the backend's https address
+      - key: EMERGENCY_NUMBER
+        value: "1122"
+      - key: FALLBACK_TIMEZONE
+        value: Asia/Karachi
