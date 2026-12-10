@@ -25,13 +25,16 @@ def show_patient_card() -> None:
 def show_sign_in_form() -> None:
     with card("staff"):
         st.subheader(":material/badge: Staff")
-        with st.form("sign_in", border=False):
+        # The form fills the card; the stretching space pushes the button and its note to the bottom edge.
+        with st.form("sign_in", border=False, height="stretch"):
             email = st.text_input("Email", autocomplete="username", max_chars=254)
             password = st.text_input("Password", type="password", autocomplete="current-password", max_chars=128)
+            st.space("small")
+            st.space("stretch")
             submitted = st.form_submit_button("Sign in", type="primary", icon=":material/login:", width="stretch")
+            st.caption("Accounts are made by the clinic admin. Ask them if you cannot sign in.")
         if submitted:
             try_sign_in(email, password)
-        st.caption("Accounts are made by the clinic admin. Ask them if you cannot sign in.")
 
 
 def try_sign_in(email: str, password: str) -> None:

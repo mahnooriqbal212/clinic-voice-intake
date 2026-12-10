@@ -49,6 +49,17 @@ CLINIC_CSS = f"""
 [data-testid="stChatMessage"] p {{ font-size: 1.05rem; }}
 textarea, input {{ font-size: 1.02rem !important; }}
 
+/* Typing hints ("Press Enter to submit form", "17/254") sit under the box instead of over the typed text.
+   Streamlit pins them to the bottom of the input block; room below the box makes them land there, and the
+   room is kept always, so nothing jumps when the hint appears. */
+[data-testid="stTextInput"] {{
+  position: relative;
+  padding-bottom: 1.4rem;
+}}
+[data-testid="stTextInput"] > div:has(> [data-testid="InputInstructions"]) {{
+  text-align: right;
+}}
+
 /* Urdu script: right to left, a little larger and more spaced */
 .{RTL_CLASS} {{
   direction: rtl;

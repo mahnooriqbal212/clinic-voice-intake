@@ -464,6 +464,10 @@ Key choices and why they were made.
   the page, so it is a little lighter than a dark page and a little darker than a light one, still from the one
   palette file. The front page's patient card explains "How it works" in three steps. Rejected: a fixed card height
   (scrollbars on phones and with larger Urdu text), a hard-coded card colour (a second place to change colours).
+  In the staff card the Sign in button and its note sit at the bottom edge, with space above them.
+- **Light or dark, chosen by each person.** The ⋮ menu at the top right keeps Settings -> Theme (light, dark or the
+  device's setting); the developer options are hidden. Typing hints such as "Press Enter to submit form" sit under
+  each text box instead of over the typed text.
 - **No AI calls from screens.** Only a patient's Send, Finish and a recording reach a model. Doctor, reception and admin
   screens use zero tokens.
 - **Frontend tests with a fake backend.** Streamlit's `AppTest` runs the real pages in pytest while a fake replaces

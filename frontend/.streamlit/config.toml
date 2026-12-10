@@ -9,7 +9,8 @@ gatherUsageStats = false
 [client]
 # Navigation is built by the app (st.navigation), never from the pages folder
 showSidebarNavigation = false
-toolbarMode = "minimal"
+# "viewer" keeps the ⋮ menu (Settings -> light / dark theme, print) and hides the developer options
+toolbarMode = "viewer"
 
 # --- Clinic palette: change colours here only ---
 # Light and dark share the same indigo/lavender family, so both themes feel like the same clinic.
