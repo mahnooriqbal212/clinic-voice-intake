@@ -86,10 +86,11 @@ def show_text(text: str, right_to_left: bool | None = None) -> None:
     st.markdown(f'<div class="{RTL_CLASS}" dir="rtl">{safe}</div>', unsafe_allow_html=True)
 
 
-def card(name: str):
-    """A bordered card with its own surface colour. Cards side by side in columns all grow to the height of the
-    tallest one ("stretch"); on a phone, where columns stack, each card is as tall as its content."""
-    return st.container(border=True, height="stretch", key=f"clinic-card-{name}")
+def card(name: str, stretch: bool = True):
+    """A bordered card with its own surface colour. With stretch, cards side by side in columns all grow to the
+    height of the tallest one; on a phone, where columns stack, each card is as tall as its content. Cards in a
+    list (one under another) use stretch=False, so each is as tall as its content."""
+    return st.container(border=True, height="stretch" if stretch else "content", key=f"clinic-card-{name}")
 
 
 def empty_state(message: str, icon: str = ":material/inbox:") -> None:

@@ -10,7 +10,7 @@ from typing import Any
 import streamlit as st
 
 from ui.api import ApiError
-from ui.components import Badge, empty_state, flash, show_badge, show_error
+from ui.components import Badge, card, empty_state, flash, show_badge, show_error
 from ui.dates import day_bounds, show_moment, today
 from ui.errors import wait_text
 from ui.labels import (
@@ -24,7 +24,7 @@ from ui.labels import (
 from ui.memory import forget, forget_prefix, remembered
 from ui.session import staff_call
 from ui.staff_page import open_staff_page
-from ui.theme import PAGER_KEY, TAB_ACTION_KEY
+from ui.theme import AUDIT_TABLE_KEY, PAGER_KEY, TAB_ACTION_KEY
 
 STAFF = "admin:staff"
 AUDIT_PREFIX = "admin:audit:"
@@ -36,6 +36,7 @@ RESET_ACCOUNT = "reset"
 MAX_NAME = 120
 MAX_EMAIL = 254
 AUDIT_PAGE_SIZE = 50
+AUDIT_TABLE_HEIGHT = 520  # pixels; the table scrolls inside this height
 SHORT_ID_LENGTH = 8
 MANAGEABLE_ROLES = (Role.DOCTOR, Role.RECEPTIONIST)
 STAFF_COLUMNS = {Role.DOCTOR: "Doctors", Role.RECEPTIONIST: "Receptionists"}  # one column per role
@@ -190,7 +191,7 @@ def show_account_actions(item: dict[str, Any]) -> None:
 def show_account_row(item: dict[str, Any]) -> None:
     """One account card: the name with its status tags right after it, the email under it, and the actions."""
     account = item["account"]
-    with st.container(border=True):
+    with card(f"staff-{account['id']}", stretch=False):
         details_column, action_column = st.columns([4, 1.3], vertical_alignment="center")
         with details_column:
             with st.container(horizontal=True, vertical_alignment="center", gap="small"):
@@ -248,7 +249,7 @@ def apply_filters(filters: dict[str, Any]) -> None:
 
 def show_audit_filters(admin: dict[str, Any]) -> None:
     people = staff_choices(admin)
-    with st.form("audit_filters"):
+    with card("audit-filters", stretch=False), st.form("audit_filters", border=False):
         action_column, person_column, target_column = st.columns(3)
         action = action_column.selectbox(
             "What happened", [None, *AUDIT_ACTION_LABELS], format_func=lambda choice: "Anything" if choice is None else AUDIT_ACTION_LABELS[choice]
@@ -333,7 +334,8 @@ def show_audit_tab(admin: dict[str, Any]) -> None:
     if not page["items"]:
         empty_state("No entries match these filters.", ":material/manage_search:")
     else:
-        st.dataframe(audit_rows(page["items"]), hide_index=True, width="stretch")
+        with st.container(key=AUDIT_TABLE_KEY):
+            st.table(audit_rows(page["items"]), hide_index=True, height=AUDIT_TABLE_HEIGHT)
     with st.container(key=PAGER_KEY, horizontal=True, horizontal_alignment="distribute"):
         st.button("Newer", icon=":material/chevron_left:", type="tertiary", on_click=go_newer, disabled=not pages)
         st.button(

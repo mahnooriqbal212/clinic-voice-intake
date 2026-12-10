@@ -19,6 +19,7 @@ RTL_CLASS = "clinic-rtl"
 CARD_KEY_PREFIX = "st-key-clinic-card-"  # Streamlit gives a keyed container the class "st-key-<key>"
 TAB_ACTION_KEY = "clinic-tab-action"
 PAGER_KEY = "clinic-pager"
+AUDIT_TABLE_KEY = "clinic-audit-table"
 STYLE_HOLDER_KEY = "clinic-style"
 FALLBACK_BUTTON_COLOUR = "rgba(127, 127, 127, 0.16)"
 
@@ -126,10 +127,22 @@ THEME_BAR_SCRIPT = """
     markChosen(await withHiddenMenu(readChoice));
   }
 
+  // Pop-ups and menus are drawn outside Streamlit's app area, which is the part marked light or dark. Copying
+  // that mark to the whole page lets their colours follow the theme too.
+  function shareColourScheme() {
+    const app = document.querySelector('[data-testid="stApp"]');
+    const scheme = app ? getComputedStyle(app).colorScheme : "";
+    if (scheme && document.documentElement.style.colorScheme !== scheme) {
+      document.documentElement.style.colorScheme = scheme;
+    }
+  }
+
   new MutationObserver(() => {
     if (!document.getElementById(BAR_ID)) addBar();
-  }).observe(document.body, { childList: true, subtree: true });
+    shareColourScheme();
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   addBar();
+  shareColourScheme();
 })();
 </script>
 """
@@ -146,6 +159,13 @@ def light_dark(name: str, fallback: str) -> str:
     if not light or not dark:
         return fallback
     return f"light-dark({light}, {dark})"
+
+
+def primary_text_colour() -> str:
+    """Text on main buttons: white on the light theme's deep indigo, the dark page colour on the dark theme's light
+    lavender (white there is too faint)."""
+    dark_page = palette_colour("dark", "backgroundColor")
+    return f"light-dark(#FFFFFF, {dark_page})" if dark_page else "inherit"
 
 
 def clinic_css() -> str:
@@ -198,6 +218,21 @@ def clinic_css() -> str:
 [data-testid="stPopoverButton"]:hover {{
   filter: brightness(1.08);
 }}
+
+/* Main buttons: readable text on the primary colour in both themes; white once hover darkens the button */
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"],
+[data-testid="stBaseLinkButton-primary"] {{
+  color: {primary_text_colour()};
+}}
+[data-testid="stBaseButton-primary"]:hover,
+[data-testid="stBaseButton-primaryFormSubmit"]:hover,
+[data-testid="stBaseLinkButton-primary"]:hover {{
+  color: #FFFFFF;
+}}
+
+/* The ⋮ menu: no "Made with Streamlit" line */
+[data-testid="stMainMenuPopover"] div:has(> div > .stMenuVersionCopyButton) {{ display: none; }}
 
 /* Room under the fixed top bar (3.75rem tall) plus a small gap, and no extra space above the page title */
 [data-testid="stMainBlockContainer"] {{ padding-top: 4.5rem; padding-bottom: 1.25rem; }}
@@ -271,6 +306,12 @@ div:has(> .st-key-{TAB_ACTION_KEY}) {{ position: relative; }}
 [class*="{CARD_KEY_PREFIX}"] [data-testid="stForm"] [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
 [class*="{CARD_KEY_PREFIX}"] [data-testid="stTextInput"] {{ padding-bottom: 1.25rem; }}
 [class*="{CARD_KEY_PREFIX}"] h3 {{ padding-top: 0; }}
+
+/* Striped table: every other row has the card surface colour */
+.st-key-{AUDIT_TABLE_KEY} tbody tr:nth-child(even) {{
+  background: rgba(127, 127, 127, 0.08);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}}
 
 /* A thinner gap around dividers */
 [data-testid="stMainBlockContainer"] hr {{ margin: 0.5rem 0; }}
