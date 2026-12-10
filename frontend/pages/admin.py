@@ -24,7 +24,7 @@ from ui.labels import (
 from ui.memory import forget, forget_prefix, remembered
 from ui.session import staff_call
 from ui.staff_page import open_staff_page
-from ui.theme import TAB_ACTION_KEY
+from ui.theme import PAGER_KEY, TAB_ACTION_KEY
 
 STAFF = "admin:staff"
 AUDIT_PREFIX = "admin:audit:"
@@ -113,7 +113,7 @@ def refresh_everything() -> None:
 def show_refresh_button() -> None:
     """One Refresh, at the right end of the tab row, for both tabs."""
     with st.container(key=TAB_ACTION_KEY, horizontal=True):
-        st.button("Refresh", icon=":material/refresh:", on_click=refresh_everything, key="refresh-admin")
+        st.button("Refresh", icon=":material/refresh:", type="tertiary", on_click=refresh_everything, key="refresh-admin")
 
 
 def account_action(account_id: str, action: str, message: str) -> None:
@@ -259,10 +259,11 @@ def show_audit_filters(admin: dict[str, Any]) -> None:
         target_type = target_column.selectbox(
             "About", [None, *TARGET_LABELS], format_func=lambda choice: "Anything" if choice is None else TARGET_LABELS[choice]
         )
-        from_column, to_column = st.columns(2)
+        from_column, to_column, button_column = st.columns([2, 2, 1], vertical_alignment="bottom")
         since = from_column.date_input("From", value=None, max_value=today(), format="DD/MM/YYYY")
         until = to_column.date_input("To (including this day)", value=None, max_value=today(), format="DD/MM/YYYY")
-        submitted = st.form_submit_button("Show entries", type="primary", icon=":material/filter_list:")
+        with button_column:
+            submitted = st.form_submit_button("Show entries", icon=":material/filter_list:", width="stretch")
     if submitted:
         if since and until and since > until:
             st.warning("\"From\" must be on or before \"To\".")
@@ -333,12 +334,12 @@ def show_audit_tab(admin: dict[str, Any]) -> None:
         empty_state("No entries match these filters.", ":material/manage_search:")
     else:
         st.dataframe(audit_rows(page["items"]), hide_index=True, width="stretch")
-        st.caption("The log only grows: entries can never be changed or deleted. It holds no medical details.")
-    newer_column, older_column, _ = st.columns([1, 1, 4])
-    if pages:
-        newer_column.button("Newer", icon=":material/chevron_left:", on_click=go_newer, width="stretch")
-    if page["next_before_id"] is not None:
-        older_column.button("Older", icon=":material/chevron_right:", on_click=go_older, args=(page["next_before_id"],), width="stretch")
+    with st.container(key=PAGER_KEY, horizontal=True, horizontal_alignment="distribute"):
+        st.button("Newer", icon=":material/chevron_left:", type="tertiary", on_click=go_newer, disabled=not pages)
+        st.button(
+            "Older", icon=":material/chevron_right:", icon_position="right", type="tertiary", on_click=go_older,
+            args=(page["next_before_id"],), disabled=page["next_before_id"] is None,
+        )
 
 
 admin_user = open_staff_page(Role.ADMIN, "Admin", extra_action=add_account_button)

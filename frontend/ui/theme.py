@@ -18,6 +18,7 @@ import streamlit as st
 RTL_CLASS = "clinic-rtl"
 CARD_KEY_PREFIX = "st-key-clinic-card-"  # Streamlit gives a keyed container the class "st-key-<key>"
 TAB_ACTION_KEY = "clinic-tab-action"
+PAGER_KEY = "clinic-pager"
 STYLE_HOLDER_KEY = "clinic-style"
 FALLBACK_BUTTON_COLOUR = "rgba(127, 127, 127, 0.16)"
 
@@ -215,7 +216,17 @@ textarea, input {{ font-size: 1.02rem !important; }}
   padding-bottom: 1.4rem;
 }}
 [data-testid="stTextInput"] > div:has(> [data-testid="InputInstructions"]) {{
+  display: block;
+  top: auto;
+  bottom: 0;
+  left: 0;
+  right: 0 !important;  /* Streamlit leaves room for the eye icon of a password box; the hint sits under it */
+  height: auto;
   text-align: right;
+}}
+[data-testid="stTextInput"] [data-testid="InputInstructions"] {{
+  font-size: 0.78rem;
+  line-height: 1;
 }}
 
 /* A button placed just before a row of tabs sits at the right end of that row */
@@ -229,6 +240,15 @@ div:has(> .st-key-{TAB_ACTION_KEY}) {{ position: relative; }}
 @media (max-width: 640px) {{
   .st-key-{TAB_ACTION_KEY} {{ position: static; }}
 }}
+
+/* Text-only buttons (Refresh, Newer / Older): no background or border, a soft colour that changes on hover */
+[data-testid="stBaseButton-tertiary"] {{
+  opacity: 0.75;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}}
+[data-testid="stBaseButton-tertiary"]:hover:not(:disabled) {{ opacity: 1; }}
+[data-testid="stBaseButton-tertiary"]:disabled {{ opacity: 0.3; }}
+.st-key-{PAGER_KEY} [data-testid="stBaseButton-tertiary"] p {{ font-size: 1.15rem; }}
 
 /* Urdu script: right to left, a little larger and more spaced */
 .{RTL_CLASS} {{
@@ -249,7 +269,7 @@ div:has(> .st-key-{TAB_ACTION_KEY}) {{ position: relative; }}
   gap: 0.6rem;
 }}
 [class*="{CARD_KEY_PREFIX}"] [data-testid="stForm"] [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
-[class*="{CARD_KEY_PREFIX}"] [data-testid="stTextInput"] {{ padding-bottom: 1.1rem; }}
+[class*="{CARD_KEY_PREFIX}"] [data-testid="stTextInput"] {{ padding-bottom: 1.25rem; }}
 [class*="{CARD_KEY_PREFIX}"] h3 {{ padding-top: 0; }}
 
 /* A thinner gap around dividers */

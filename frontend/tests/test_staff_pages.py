@@ -308,3 +308,20 @@ def test_admin_lists_doctors_and_receptionists_in_their_own_columns(backend):
     text = page_text(app)
     assert "No receptionists yet." in text
     assert "Waiting for first sign-in" in text
+
+
+def test_audit_log_pages_with_text_buttons_and_no_extra_note(backend):
+    entry = {
+        "id": 120, "action": "login_succeeded", "actor_role": "admin", "user_id": None, "user_full_name": None,
+        "user_email": None, "target_type": None, "target_id": None, "created_at": "2026-12-10T09:00:00+00:00",
+    }
+    backend.on("GET", "/admin/staff", [])
+    backend.on("GET", "/admin/audit-log", {"items": [entry], "next_before_id": 120})
+    app = app_for(staff_session("admin")).run()
+    newer, older = button(app, "Newer"), button(app, "Older")
+    assert newer.disabled and not older.disabled
+    assert "The log only grows" not in page_text(app)
+    older.click().run()
+    no_exceptions(app)
+    assert backend.calls_to("GET", "/admin/audit-log")[-1].params["before_id"] == 120
+    assert not button(app, "Newer").disabled
