@@ -12,7 +12,7 @@ Token counts, model names and step names stay visible, so cost and speed can sti
 """
 
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from datetime import date
 from typing import Any
@@ -80,7 +80,7 @@ def tracing_enabled(settings: Settings) -> bool:
 
 
 @contextmanager
-def traced_run(values: Sequence[str], settings: Settings | None = None) -> Iterator[None]:
+def traced_run(values: Sequence[str], settings: Settings | None = None) -> Generator[None, None, None]:
     """Run the block traced to LangSmith with redaction, or explicitly untraced when tracing is off."""
     settings = settings or get_settings()
     if not tracing_enabled(settings) or settings.langsmith_api_key is None:
