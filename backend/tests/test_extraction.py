@@ -37,7 +37,7 @@ def test_none_said_later_does_not_erase_earlier_items():
 
 
 def test_none_said_first_is_recorded_as_an_empty_list():
-    assert merge_answers(IntakeAnswers(), updates(allergies=[])).allergies == []
+    assert merge_answers(IntakeAnswers(), updates(allergies=[]), "allergies").allergies == []
 
 
 def test_medicines_are_normalized_and_a_repeat_replaces_the_older_entry():
@@ -109,3 +109,56 @@ async def test_the_prompt_carries_only_known_answers_question_and_answer():
     )
     system = model.system_text()
     assert "Never say what illness" in system and "complaint_topic" in system and "wants_to_stop" in system
+
+
+# --- the shape a real model sent (gpt-oss-20b filled every field it was told about) ---
+
+REAL_REPLY = json_reply(
+    updates={
+        "chief_complaint": "headache",
+        "complaint_topic": "headache",
+        "onset": "2 days",
+        "location": "head",
+        "character": [],
+        "severity": [],
+        "aggravating_relieving": [],
+        "associated_symptoms": [],
+        "medicines": [{"name": "Panadol", "dose": "", "how_often": []}],
+        "allergies": [],
+        "past_history": [],
+        "family_history": [],
+        "social_history": [],
+        "pregnancy": [],
+        "patient_concerns": [],
+        "other_notes": [],
+    },
+    wants_to_stop=False,
+    asked_for_advice=False,
+)
+
+
+async def test_empty_values_a_model_fills_in_are_not_taken_as_answers():
+    result = await extract_answers(QUESTION, "Do din se sar dard, Panadol li", IntakeAnswers(), scripted(REAL_REPLY))
+
+    answers = result.answers
+    assert result.understood
+    assert (answers.chief_complaint, answers.onset, answers.location) == ("headache", "2 days", "head")
+    assert answers.character is None and answers.severity is None and answers.patient_concerns is None
+    assert answers.allergies is None and answers.past_history is None  # never asked: not "none"
+    [panadol] = answers.medicines
+    assert (panadol.generic, panadol.dose, panadol.how_often) == ("paracetamol", None, None)
+
+
+async def test_an_empty_list_counts_for_the_field_that_was_asked():
+    reply = json_reply(updates={"allergies": [], "past_history": []})
+    result = await extract_answers("Any allergies?", "nahi, koi nahi", IntakeAnswers(), scripted(reply), "allergies")
+    assert result.answers.allergies == []
+    assert result.answers.past_history is None
+
+
+def test_a_text_field_given_as_a_list_is_joined():
+    assert updates(character=["dull", "throbbing"]).character == "dull, throbbing"
+
+
+def test_without_an_asked_field_no_empty_list_is_accepted():
+    assert merge_answers(IntakeAnswers(), updates(allergies=[], medicines=[])).allergies is None

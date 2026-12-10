@@ -264,10 +264,22 @@ Key choices and why they were made.
   normalizer, guideline search) are plain Python functions. Each patient message runs one short "turn" and stops.
   It's like a receptionist with a clipboard: read the form, ask one question, write down the answer.
 - **A fixed graph, with the AI choosing what to search for.** The answer extractor writes a short English topic
-  ("headache") as part of its reply, and the code searches the guidelines only when that topic changes. That's
-  agentic search with no extra AI call. The patient's own words never go to the search.
+  ("headache") as part of its reply, and the code searches the guidelines with it. That's agentic search with no
+  extra AI call. A topic keeps at most four English words (letters only), so the patient's own words, numbers or
+  Urdu-script names never go to the search. Repeat topics are answered by the 24-hour Redis cache, so Pinecone is
+  only asked when the topic is new.
+- **The graph, one run per patient message:**
+  ```mermaid
+  flowchart LR
+    S((message)) --> E[emergency check] --> X[answer extraction] --> D{done?}
+    D -- no --> G[guideline search] --> Q[next question] --> R[save replies]
+    D -- yes --> F[summary draft + goodbye] --> R
+    B((Finish button)) --> F
+  ```
+  Consent and the greeting come before the first run (the greeting is a fixed text written at consent); doctor
+  review comes after the last one.
 - **Everything stays in Postgres, encrypted.** The conversation and the assistant's notes (structured answers,
-  search topic, question counts) are kept in two encrypted columns of the intake. Rejected: LangGraph's
+  question counts, last question asked) are kept in two encrypted columns of the intake. Rejected: LangGraph's
   Postgres checkpointer (it stores text unencrypted in its own tables) and Redis (data lost on a flush).
 - **The structured answers are the assistant's memory.** Each prompt carries a compact "known so far" form and the
   last 4 messages, never the whole chat. No extra AI call is needed to summarise the conversation.
@@ -292,7 +304,30 @@ Key choices and why they were made.
   tablet" → paracetamol), with Python's difflib for spelling slips. Near matches are marked "close" for the
   doctor to confirm, unknown names are kept exactly as said, and nothing is ever guessed.
 - **Withdrawal leaves nothing behind.** The database refuses a withdrawn intake that still holds the conversation
-  or the assistant's notes.
+  or the assistant's notes. If the patient withdraws while the assistant is still answering, that answer is thrown
+  away, not saved.
+- **When the intake ends.** It ends when every planned question is answered (a question asked twice without an
+  answer is skipped, so a vague patient cannot loop forever), when the patient says they want to stop, when they
+  press Finish, or after 20 messages. Code decides this, not the AI.
+- **After an emergency, the intake goes on.** The emergency message comes first, then the next question, and every
+  later answer is checked again. A false alarm doesn't destroy the intake. The first detection time is saved
+  (no text), and every flagged or unchecked answer gets an audit entry.
+- **The doctor's draft summary.** When the intake ends, the stronger model reads the notes and the conversation and
+  writes a short neutral overview ("The patient reports...") and fills fields the quick extractor missed.
+  Facts code knows for sure (emergency flags, advice requests, unanswered questions, why the intake ended) never
+  come from the AI. If the AI fails, or its overview looks like advice, the draft is built from the structured
+  answers alone, so the doctor always gets one. The AI's original stays frozen next to the doctor's edits.
+- **AI replies are cleaned in code, not just in prompts.** The live test showed a real model filling every field it
+  was told about: "not specified" in text fields, and "allergies: []" (meaning "said none") when allergies were
+  never mentioned. That would have skipped questions nobody asked. So filler words count as "not given", and an
+  empty list counts only for the field the last question asked about.
+- **One message at a time.** A 2-minute Redis lock per intake stops a double-click from running two answers at
+  once. It's removed when the answer is saved, and only by the request that set it. No database connection waits
+  while the AI is thinking. Each intake can send at most 30 messages per 15 minutes, because each message costs
+  AI calls.
+- **Tracing without personal details.** LangSmith tracing is off unless switched on with a key. When it's on, the
+  intake's own name, phone and date of birth, plus emails, phone numbers, CNICs, dates and "my name is..." phrases,
+  are replaced by "[redacted]" before anything is uploaded. Token counts and step timings stay visible.
 
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
@@ -356,6 +391,13 @@ docker compose exec -e RUN_LIVE_PINECONE=1 backend pytest -v tests/test_pinecone
 ```
 AI models are replaced by a scripted fake chat model in normal test runs, so tests need no API keys and cost
 nothing. Those tests also prove the safe fallbacks: a broken or slow model never makes an answer count as safe.
+A guardrail suite runs the whole agent graph and checks each safety promise: the emergency check comes first and
+fails closed, advice never reaches the patient, patient words stay data, and they never reach the search.
+
+A few live checks against the real Groq and OpenAI models (synthetic answers, under one US cent) run only when asked:
+```bash
+docker compose exec -e RUN_LIVE_LLM=1 backend pytest -v tests/test_llm_live.py
+```
 
 ## Deployment
 Render (backend and frontend, Docker) · Neon (PostgreSQL) · Upstash (Redis) · Pinecone ·

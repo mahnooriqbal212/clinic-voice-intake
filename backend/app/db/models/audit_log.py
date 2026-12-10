@@ -43,6 +43,9 @@ class AuditAction(StrEnum):
     INTAKE_LINK_REPLACED = "intake_link_replaced"  # reception made a new link; the old one stopped working
     CONSENT_GIVEN = "consent_given"
     CONSENT_WITHDRAWN = "consent_withdrawn"
+    EMERGENCY_DETECTED = "emergency_detected"  # the emergency check flagged a patient answer
+    SAFETY_CHECK_FAILED = "safety_check_failed"  # the emergency check could not run for a patient answer
+    INTAKE_COMPLETED = "intake_completed"  # the conversation ended and the doctor's draft summary was made
     RECORD_CREATED = "record_created"
     RECORD_VIEWED = "record_viewed"
     RECORD_EDITED = "record_edited"

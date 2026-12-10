@@ -106,6 +106,13 @@ class ConflictError(AppError):
     message = "This clashes with existing data."
 
 
+class TurnInProgressError(ConflictError):
+    """The patient's previous message is still being answered."""
+
+    code = "turn_in_progress"
+    message = "Your last message is still being answered. Please wait a moment."
+
+
 class TooManyRequestsError(AppError):
     """Too many tries in a short time (rate limit or login lock)."""
 

@@ -110,7 +110,7 @@ def test_saved_state_round_trip():
     medicine = Medicine(as_said="Panadol", generic="paracetamol", match=MatchKind.EXACT)
     state = SavedState(
         answers=IntakeAnswers(onset="kal", medicines=[medicine]),
-        searched_topic="headache",
+        asked_for_advice=True,
         ask_counts={"onset": 1},
         patient_turns=2,
     )
@@ -147,3 +147,17 @@ def test_filler_words_for_medicine_details_count_as_not_given(filler):
 
 def test_a_patient_saying_not_known_is_kept():
     assert MedicineMention(name="Panadol", how_often="not known").how_often == "not known"
+
+
+@pytest.mark.parametrize("filler", ["not specified", "Unknown", "N/A", "not mentioned", " "])
+def test_filler_in_a_text_field_counts_as_not_given(filler):
+    assert AnswerUpdates(aggravating_relieving=filler, pregnancy=filler).model_dump(exclude_none=True) == {}
+
+
+def test_none_stays_a_real_answer_in_a_text_field():
+    assert AnswerUpdates(family_history="none").family_history == "none"
+
+
+def test_none_or_filler_items_in_a_list_mean_the_patient_said_none():
+    assert AnswerUpdates(allergies=["none"]).allergies == []
+    assert AnswerUpdates(past_history=["asthma", "unknown"]).past_history == ["asthma"]

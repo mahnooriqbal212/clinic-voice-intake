@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, StrictBool
 from app.agent.llm import LLMJob, LLMUnavailableError, ask_for_json
 from app.agent.medicines import medicine_key, normalize_medicines
 from app.agent.prompts import extraction_prompt
-from app.agent.schemas import MAX_LIST_ITEMS, AnswerUpdates, IntakeAnswers, Medicine
+from app.agent.schemas import MAX_LIST_ITEMS, QUESTION_PLAN, AnswerUpdates, IntakeAnswers, Medicine
 
 logger = logging.getLogger(__name__)
 
@@ -71,16 +71,35 @@ def merged_value(field: str, current: IntakeAnswers, updates: AnswerUpdates) -> 
     return value
 
 
-def merge_answers(current: IntakeAnswers, updates: AnswerUpdates) -> IntakeAnswers:
-    """A new answers object with the updates applied (the current one is never changed)."""
-    sent = [field for field in updates.model_fields_set if getattr(updates, field) is not None]
+def is_usable_update(field: str, value: object, asked_field: str | None) -> bool:
+    """An empty list ("none") counts only for the field the patient was just asked about: models fill [] into
+    list fields the patient never mentioned, which would mark those questions as answered."""
+    if value is None:
+        return False
+    return value != [] or field == asked_field
+
+
+def merge_answers(current: IntakeAnswers, updates: AnswerUpdates, asked_field: str | None = None) -> IntakeAnswers:
+    """A new answers object with the updates applied (the current one is never changed).
+
+    `asked_field` is the field the last question asked about; without one, no empty list is accepted.
+    """
+    sent = [
+        field for field in updates.model_fields_set if is_usable_update(field, getattr(updates, field), asked_field)
+    ]
     return current.model_copy(update={field: merged_value(field, current, updates) for field in sent})
 
 
 async def extract_answers(
-    last_question: str | None, answer: str, answers: IntakeAnswers, model: BaseChatModel | None = None
+    last_question: str | None,
+    answer: str,
+    answers: IntakeAnswers,
+    model: BaseChatModel | None = None,
+    asked_field: str | None = QUESTION_PLAN[0],
 ) -> ExtractionResult:
-    """The answers with this patient answer added. Never raises for model problems."""
+    """The answers with this patient answer added. Never raises for model problems.
+
+    `asked_field` is the field the last question asked about (the greeting asks for the main problem)."""
     try:
         reply = await ask_for_json(
             LLMJob.EXTRACTION, extraction_prompt(last_question, answer, answers), ExtractionReply, model
@@ -89,7 +108,7 @@ async def extract_answers(
         logger.warning("Answer extraction failed; the notes stay unchanged")
         return ExtractionResult(answers=answers, understood=False)
     return ExtractionResult(
-        answers=merge_answers(answers, reply.updates),
+        answers=merge_answers(answers, reply.updates, asked_field),
         wants_to_stop=reply.wants_to_stop,
         asked_for_advice=reply.asked_for_advice,
     )

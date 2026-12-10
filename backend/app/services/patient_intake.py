@@ -9,6 +9,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.schemas import SavedState, dump_state, dump_transcript
+from app.agent.texts import greeting_turn
 from app.db.models import ActorRole, AuditAction, IntakeLanguage, IntakeSession, IntakeStatus
 from app.errors import ConflictError
 from app.schemas.intake import ConsentRequest, PatientSession
@@ -45,8 +47,15 @@ async def lock_intake(db: AsyncSession, intake: IntakeSession) -> None:
     await db.refresh(intake, with_for_update=True)
 
 
+def start_conversation(intake: IntakeSession, language: IntakeLanguage, now: datetime) -> None:
+    """The transcript starts with the greeting, and the assistant starts with empty notes."""
+    intake.transcript = dump_transcript([greeting_turn(language, now)])
+    intake.agent_state = dump_state(SavedState())
+
+
 async def give_consent(db: AsyncSession, intake: IntakeSession, request: ConsentRequest) -> None:
-    """Record consent with its time, wording version and language, and start the intake. The caller commits.
+    """Record consent with its time, wording version and language, and start the intake with the greeting.
+    The caller commits.
 
     Accepting again changes nothing and writes no second audit entry, so a double click or refresh is harmless.
     """
@@ -55,10 +64,12 @@ async def give_consent(db: AsyncSession, intake: IntakeSession, request: Consent
     await lock_intake(db, intake)
     if intake.consent_given_at is not None:
         return
-    intake.consent_given_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    intake.consent_given_at = now
     intake.consent_version = request.consent_version
     intake.language = request.language
     intake.status = IntakeStatus.IN_PROGRESS
+    start_conversation(intake, request.language, now)
     audit_patient_action(db, AuditAction.CONSENT_GIVEN, intake)
 
 

@@ -29,12 +29,14 @@ from app.db.types import JSONValue
 MAX_TEXT_CHARACTERS = 200  # one short note
 MAX_LIST_ITEMS = 10
 MAX_TOPIC_CHARACTERS = 60  # a few English words, for example "abdominal pain"
+MAX_TOPIC_WORDS = 4
 MAX_TURN_CHARACTERS = 2000  # one message in the transcript
 LOWEST_SEVERITY, HIGHEST_SEVERITY = 0, 10
 NOT_A_TOPIC_LETTER = re.compile(r"[^a-z ]+")
 FIRST_NUMBER = re.compile(r"\d+")
 # Filler a model writes for a detail nobody mentioned ("not known" is kept: the patient said it)
 PLACEHOLDER_WORDS = frozenset({"unknown", "n/a", "na", "none", "not mentioned", "not specified", "not stated", "-"})
+FILLER_WORDS = PLACEHOLDER_WORDS - {"none"}  # in a text field "none" can be the patient's real answer
 
 
 def clip_text(value: Any) -> Any:
@@ -42,20 +44,25 @@ def clip_text(value: Any) -> Any:
     return " ".join(value.split())[:MAX_TEXT_CHARACTERS] if isinstance(value, str) else value
 
 
+def is_filler(value: Any, words: frozenset[str] = FILLER_WORDS) -> bool:
+    """True for a blank text or a word a model writes for something nobody said ("unknown", "not specified")."""
+    return isinstance(value, str) and value.strip().casefold() in words | {""}
+
+
 def clip_list(value: Any) -> Any:
-    """Drop empty items and keep at most MAX_LIST_ITEMS."""
+    """Drop empty and filler items (["none"] becomes [], the patient said none) and keep at most MAX_LIST_ITEMS."""
     if not isinstance(value, list):
         return value
-    return [item for item in value if item not in ("", None)][:MAX_LIST_ITEMS]
+    return [item for item in value if item is not None and not is_filler(item, PLACEHOLDER_WORDS)][:MAX_LIST_ITEMS]
 
 
 def clean_topic(value: Any) -> Any:
-    """Keep only lower-case English letters and spaces, so a search topic can never carry digits, names in
-    Urdu script or other personal details. An empty result counts as no topic."""
+    """Keep at most four words of lower-case English letters, so a search topic can never carry digits, names
+    in Urdu script or a long sentence of the patient's. An empty result counts as no topic."""
     if not isinstance(value, str):
         return value
-    letters = " ".join(NOT_A_TOPIC_LETTER.sub(" ", value.lower()).split())
-    return letters[:MAX_TOPIC_CHARACTERS].strip() or None
+    words = NOT_A_TOPIC_LETTER.sub(" ", value.lower()).split()[:MAX_TOPIC_WORDS]
+    return " ".join(words)[:MAX_TOPIC_CHARACTERS].strip() or None
 
 
 def read_severity(value: Any) -> Any:
@@ -85,8 +92,8 @@ class MatchKind(StrEnum):
 
 
 def drop_placeholder(value: Any) -> Any:
-    """A filler word a model writes for something never mentioned counts as not given."""
-    if isinstance(value, str) and value.strip().casefold() in PLACEHOLDER_WORDS:
+    """A blank, an empty list or a filler word a model writes for something never mentioned counts as not given."""
+    if value == [] or is_filler(value, PLACEHOLDER_WORDS):
         return None
     return value
 
@@ -114,6 +121,10 @@ class Medicine(BaseModel):
     how_often: ShortText | None = None
 
 
+# Fields that hold lists: here [] means "the patient said none"
+LIST_FIELDS = frozenset({"associated_symptoms", "allergies", "past_history", "other_notes", "medicines"})
+
+
 class AnswerFields(BaseModel):
     """The fields every set of answers shares. Medicines differ: mentions in updates, normalized when stored."""
 
@@ -135,11 +146,19 @@ class AnswerFields(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def blank_means_missing(cls, data: Any) -> Any:
-        """A blank text ("" or spaces) counts as not given."""
-        if isinstance(data, dict):
-            return {key: value for key, value in data.items() if not (isinstance(value, str) and not value.strip())}
-        return data
+    def tidy_model_values(cls, data: Any) -> Any:
+        """Blank texts and filler words count as not given. A text field given as a list (models do this) is
+        joined into one text, and an empty list there counts as not given."""
+        if not isinstance(data, dict):
+            return data
+        tidy = {}
+        for key, value in data.items():
+            if key not in LIST_FIELDS and isinstance(value, list):
+                value = ", ".join(str(item) for item in value if item not in ("", None))
+            if is_filler(value):
+                continue
+            tidy[key] = value
+        return tidy
 
 
 class IntakeAnswers(AnswerFields):
@@ -227,9 +246,10 @@ class SavedState(BaseModel):
     """What the assistant keeps between patient messages (stored encrypted in intake_sessions.agent_state)."""
 
     answers: IntakeAnswers = Field(default_factory=IntakeAnswers)
-    searched_topic: str | None = None  # the topic of the guidelines last searched for
     ask_counts: dict[str, int] = Field(default_factory=dict)  # how often each field was asked about
     patient_turns: int = 0
+    asked_for_advice: bool = False  # the patient asked for advice at least once (the doctor is told)
+    last_asked_field: str | None = None  # the field the newest question asked about (None: the greeting's)
 
 
 def read_state(stored: JSONValue | None) -> SavedState:

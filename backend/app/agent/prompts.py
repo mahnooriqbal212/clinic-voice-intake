@@ -14,6 +14,7 @@ from app.db.models import IntakeLanguage
 MAX_ANSWER_CHARACTERS = 1000  # the longest patient answer a prompt carries
 MAX_RECENT_CHARACTERS = 300  # each earlier message in the recent conversation
 RECENT_TURNS = 4  # earlier messages a question prompt sees; older ones live on in the structured answers
+MAX_SUMMARY_CONVERSATION_CHARACTERS = 12000  # the summary sees the newest messages up to this size
 NO_QUESTION_YET = "(none: this is the patient's first message)"
 
 GUARDRAILS = """Rules you must always follow:
@@ -52,9 +53,9 @@ FIELD_GUIDE: dict[str, str] = {
 EXTRACTION_SYSTEM_PROMPT = f"""You turn a patient's answer into short notes for the doctor.
 {GUARDRAILS}
 Write notes in short English (at most a few words each). Never add facts the patient did not say.
-Leave out anything the patient did not mention (never write "unknown" for it).
-If the patient says "none" or "no" for a list, use an empty list []. If they say they do not know, write "not known".
-Return only fields that are new or changed. Fields:
+Return only the fields this answer talks about; leave every other field out (never write "unknown", "" or [] for it).
+Use an empty list [] only when the patient clearly says they have none. If they say they do not know, write "not known".
+Fields:
 {chr(10).join(f"- {name}: {meaning}" for name, meaning in FIELD_GUIDE.items())}
 Reply only with JSON: {{"updates": {{...}}, "wants_to_stop": true or false, "asked_for_advice": true or false}}
 wants_to_stop: the patient says they want to finish now. asked_for_advice: the patient asks for a diagnosis, \
@@ -71,6 +72,16 @@ QUESTION_SYSTEM_PROMPT = f"""You are a kind clinic intake assistant. Write the n
 Ask about one thing only, in at most 25 words, with plain everyday words. Do not ask about anything already known.
 The guidance only helps you choose and word the question: never quote it and never give advice from it.
 Reply only with JSON: {{"question": "..."}}"""
+
+
+SUMMARY_SYSTEM_PROMPT = f"""You write a short pre-visit summary for the doctor from a clinic intake chat.
+{GUARDRAILS}
+overview: 2 to 4 short English sentences saying only what the patient reported, in neutral words, for example \
+"The patient reports a headache for two days." No interpretation. Do not list medicines or doses here.
+updates: only fields that the notes below are missing or got wrong, judged from the whole conversation. \
+Never add facts the patient did not say. Fields:
+{chr(10).join(f"- {name}: {meaning}" for name, meaning in FIELD_GUIDE.items())}
+Reply only with JSON: {{"overview": "...", "updates": {{...}}}}"""
 
 
 def as_data(text: str, limit: int = MAX_ANSWER_CHARACTERS) -> str:
@@ -95,9 +106,10 @@ def extraction_prompt(last_question: str | None, answer: str, answers: IntakeAns
     return [("system", EXTRACTION_SYSTEM_PROMPT), ("human", human)]
 
 
-def describe_turn(turn: TranscriptTurn) -> str:
+def describe_turn(turn: TranscriptTurn, patient_limit: int = MAX_RECENT_CHARACTERS) -> str:
+    """One message as a prompt line. Patient words are wrapped as data; assistant texts are cut short."""
     if turn.role is Speaker.PATIENT:
-        return f"Patient: {as_data(turn.text, MAX_RECENT_CHARACTERS)}"
+        return f"Patient: {as_data(turn.text, patient_limit)}"
     return f"Assistant: {turn.text[:MAX_RECENT_CHARACTERS]}"
 
 
@@ -122,3 +134,23 @@ def question_prompt(
         f"Write the question in {LANGUAGE_INSTRUCTIONS[language]}."
     )
     return [("system", QUESTION_SYSTEM_PROMPT), ("human", human)]
+
+
+def newest_lines(lines: list[str], limit: int) -> list[str]:
+    """The newest lines whose total size stays within `limit` (older facts live on in the notes)."""
+    kept: list[str] = []
+    size = 0
+    for line in reversed(lines):
+        size += len(line) + 1
+        if size > limit:
+            break
+        kept.append(line)
+    return kept[::-1]
+
+
+def summary_prompt(answers: IntakeAnswers, transcript: list[TranscriptTurn]) -> list[tuple[str, str]]:
+    """The notes so far plus the conversation (patient answers in full, assistant texts cut, newest kept)."""
+    lines = [describe_turn(turn, MAX_ANSWER_CHARACTERS) for turn in transcript]
+    conversation = "\n".join(newest_lines(lines, MAX_SUMMARY_CONVERSATION_CHARACTERS))
+    human = f"Notes so far: {known_answers_json(answers)}\nConversation:\n{conversation}"
+    return [("system", SUMMARY_SYSTEM_PROMPT), ("human", human)]

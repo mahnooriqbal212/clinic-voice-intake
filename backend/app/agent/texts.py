@@ -5,8 +5,10 @@ exact English sentence in every language, with a translation after it.
 Urdu and Roman Urdu wording should be reviewed by a native speaker before real use.
 """
 
+from datetime import datetime
 from enum import StrEnum
 
+from app.agent.schemas import Speaker, TranscriptTurn, new_turn
 from app.db.models import IntakeLanguage
 
 EN, UR, ROMAN = IntakeLanguage.ENGLISH, IntakeLanguage.URDU, IntakeLanguage.ROMAN_URDU
@@ -147,3 +149,8 @@ def fixed_text(kind: FixedText, language: IntakeLanguage) -> str:
 
 def template_question(field: str, language: IntakeLanguage) -> str:
     return TEMPLATE_QUESTIONS[field][language]
+
+
+def greeting_turn(language: IntakeLanguage, at: datetime) -> TranscriptTurn:
+    """The conversation's first message, written when the patient accepts the consent (no model call)."""
+    return new_turn(Speaker.ASSISTANT, fixed_text(FixedText.GREETING, language), at)
