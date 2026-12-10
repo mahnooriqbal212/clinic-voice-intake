@@ -38,6 +38,7 @@ MAX_EMAIL = 254
 AUDIT_PAGE_SIZE = 50
 SHORT_ID_LENGTH = 8
 MANAGEABLE_ROLES = (Role.DOCTOR, Role.RECEPTIONIST)
+STAFF_COLUMNS = {Role.DOCTOR: "Doctors", Role.RECEPTIONIST: "Receptionists"}  # one column per role
 
 ACTIVE_BADGE = Badge("Active", "green", ":material/check_circle:")
 DISABLED_BADGE = Badge("Disabled", "gray", ":material/block:")
@@ -187,19 +188,30 @@ def show_account_actions(item: dict[str, Any]) -> None:
 
 
 def show_account_row(item: dict[str, Any]) -> None:
+    """One account card: the name with its status tags right after it, the email under it, and the actions."""
     account = item["account"]
     with st.container(border=True):
-        name_column, badge_column, action_column = st.columns([3, 4, 1.4], vertical_alignment="center")
-        name_column.markdown(f"**{account['full_name']}**  \n{account['email']}")
-        with badge_column, st.container(horizontal=True):
-            show_badge(Badge(label_for(ROLE_LABELS, account["role"]), "violet", ":material/badge:"))
-            show_badge(ACTIVE_BADGE if account["is_active"] else DISABLED_BADGE)
-            if account["must_change_password"]:
-                show_badge(FIRST_SIGN_IN_BADGE)
-            if item["locked_seconds"] > 0:
-                show_badge(Badge(f"Sign-in locked for {wait_text(item['locked_seconds'])}", "orange", ":material/lock:"))
+        details_column, action_column = st.columns([4, 1.3], vertical_alignment="center")
+        with details_column:
+            with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                st.markdown(f"**{account['full_name']}**", width="content")
+                show_badge(ACTIVE_BADGE if account["is_active"] else DISABLED_BADGE)
+                if account["must_change_password"]:
+                    show_badge(FIRST_SIGN_IN_BADGE)
+                if item["locked_seconds"] > 0:
+                    show_badge(Badge(f"Sign-in locked for {wait_text(item['locked_seconds'])}", "orange", ":material/lock:"))
+            st.caption(account["email"])
         with action_column:
             show_account_actions(item)
+
+
+def show_role_column(role: Role, heading: str, accounts: list[dict[str, Any]]) -> None:
+    """All accounts of one role, one card under another, under a heading with how many there are."""
+    st.subheader(f"{heading} ({len(accounts)})")
+    if not accounts:
+        empty_state(f"No {heading.lower()} yet. Use \"Add a staff member\" at the top.", ":material/group_add:")
+    for item in accounts:
+        show_account_row(item)
 
 
 def show_staff_tab() -> None:
@@ -208,11 +220,10 @@ def show_staff_tab() -> None:
     except ApiError as error:
         show_error(error)
         return
-    if not accounts:
-        empty_state("No staff accounts yet. Use \"Add a staff member\" at the top to add the first one.", ":material/group_add:")
-        return
-    for item in accounts:
-        show_account_row(item)
+    columns = st.columns(len(STAFF_COLUMNS), gap="large")
+    for column, (role, heading) in zip(columns, STAFF_COLUMNS.items(), strict=True):
+        with column:
+            show_role_column(role, heading, [item for item in accounts if item["account"]["role"] == role])
 
 
 # --- audit log ---

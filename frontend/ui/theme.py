@@ -199,7 +199,7 @@ def clinic_css() -> str:
 }}
 
 /* Room under the fixed top bar (3.75rem tall) plus a small gap, and no extra space above the page title */
-[data-testid="stMainBlockContainer"] {{ padding-top: 4.5rem; }}
+[data-testid="stMainBlockContainer"] {{ padding-top: 4.5rem; padding-bottom: 1.25rem; }}
 [data-testid="stMainBlockContainer"] h1 {{ padding-top: 0; }}
 
 /* Comfortable reading */
@@ -245,9 +245,15 @@ div:has(> .st-key-{TAB_ACTION_KEY}) {{ position: relative; }}
   background: rgba(127, 127, 127, 0.08);
   background: color-mix(in srgb, currentColor 7%, transparent);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.10);
-  padding: 1.5rem 1.75rem !important;
-  gap: 0.9rem;
+  padding: 1rem 1.5rem !important;
+  gap: 0.6rem;
 }}
+[class*="{CARD_KEY_PREFIX}"] [data-testid="stForm"] [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
+[class*="{CARD_KEY_PREFIX}"] [data-testid="stTextInput"] {{ padding-bottom: 1.1rem; }}
+[class*="{CARD_KEY_PREFIX}"] h3 {{ padding-top: 0; }}
+
+/* A thinner gap around dividers */
+[data-testid="stMainBlockContainer"] hr {{ margin: 0.5rem 0; }}
 
 /* Light / Dark / Device buttons in the top bar */
 #clinic-theme-bar {{

@@ -292,3 +292,19 @@ def test_admin_adds_a_staff_member_from_the_header_pop_up(backend):
     assert backend.calls_to("POST", "/admin/staff")[0].json["full_name"] == "Hina Raza"
     assert [element.value for element in app.code] == ["Temp-Pass-5678"]
     assert not kept_anywhere(app, "Temp-Pass-5678")
+
+
+def test_admin_lists_doctors_and_receptionists_in_their_own_columns(backend):
+    doctor = {
+        "id": "77777777-7777-7777-7777-777777777777", "email": "doc@clinic.test", "full_name": "Dr Bilal Ahmed",
+        "role": "doctor", "must_change_password": True, "is_active": True, "created_at": "2026-12-01T09:00:00+00:00",
+    }
+    backend.on("GET", "/admin/staff", [{"account": doctor, "locked_seconds": 0}])
+    backend.on("GET", "/admin/audit-log", {"items": [], "next_before_id": None})
+    app = app_for(staff_session("admin")).run()
+    no_exceptions(app)
+    headings = [element.value for element in app.subheader]
+    assert "Doctors (1)" in headings and "Receptionists (0)" in headings
+    text = page_text(app)
+    assert "No receptionists yet." in text
+    assert "Waiting for first sign-in" in text

@@ -7,19 +7,19 @@ from ui.components import card, demo_footer, page_header, show_error
 from ui.session import sign_in, take_notice
 
 PATIENT_STEPS = (
-    "Open the link the clinic sent you by SMS or WhatsApp.",
-    "Choose your language and read the short consent.",
-    "Answer a few questions by typing or speaking.",
+    "Open the link the clinic sent you.",
+    "Choose a language and agree.",
+    "Answer by typing or speaking.",
 )
 
 
 def show_patient_card() -> None:
     with card("patients"):
         st.subheader(":material/forum: Patients")
-        st.write("Tell us how you feel before your visit. Your doctor reads and checks everything.")
+        st.write("Tell us how you feel before your visit. Your doctor reads it.")
         st.markdown("**How it works**")
         st.markdown("\n".join(f"{number}. {step}" for number, step in enumerate(PATIENT_STEPS, start=1)))
-        st.caption("No account or password needed. English, Urdu or Roman Urdu.")
+        st.caption("No account needed. English, Urdu or Roman Urdu.")
 
 
 def show_sign_in_form() -> None:
@@ -29,10 +29,9 @@ def show_sign_in_form() -> None:
         with st.form("sign_in", border=False, height="stretch"):
             email = st.text_input("Email", autocomplete="username", max_chars=254)
             password = st.text_input("Password", type="password", autocomplete="current-password", max_chars=128)
-            st.space("small")
             st.space("stretch")
             submitted = st.form_submit_button("Sign in", type="primary", icon=":material/login:", width="stretch")
-            st.caption("Accounts are made by the clinic admin. Ask them if you cannot sign in.")
+            st.caption("No account yet? Ask the clinic admin.")
         if submitted:
             try_sign_in(email, password)
 

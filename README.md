@@ -465,9 +465,21 @@ Key choices and why they were made.
   palette file. The front page's patient card explains "How it works" in three steps. Rejected: a fixed card height
   (scrollbars on phones and with larger Urdu text), a hard-coded card colour (a second place to change colours).
   In the staff card the Sign in button and its note sit at the bottom edge, with space above them.
-- **Light or dark, chosen by each person.** The ⋮ menu at the top right keeps Settings -> Theme (light, dark or the
-  device's setting); the developer options are hidden. Typing hints such as "Press Enter to submit form" sit under
-  each text box instead of over the typed text.
+- **Light or dark, one click in the top bar.** Three small buttons at the top right (Light, Dark, Same as this device)
+  switch the theme at once; the ⋮ menu keeps only Print and Record screen. Streamlit cannot place widgets in its top
+  bar from Python, so a short script of our own adds the buttons and presses Streamlit's own theme choice behind
+  the scenes: the switch stays Streamlit's (instant, remembered by the browser, nobody is signed out). If a future
+  Streamlit version changes its menu, the buttons simply do not appear and the choice is back in the ⋮ menu.
+  Rejected: our own theme with copied colours (a second palette to keep in step), reloading the page with a new
+  theme (signs staff out and loses a patient's place).
+- **Buttons that never melt into the page.** Everyday buttons use the palette's soft violet (light lavender on the
+  light theme, a lighter indigo on the dark one); main actions keep the strong primary colour. Streamlit has no
+  setting for this, so the colour is read from config.toml and written as CSS `light-dark()`, which follows the
+  active theme instantly.
+- **One staff header.** Every staff page starts with its title, "Signed in as ..." under it, and on the right the
+  page's main action (for admin: Add a staff member, which opens a pop-up) next to Sign out. Admin has one Refresh
+  at the right end of the tab row. Staff accounts are shown in two columns, Doctors and Receptionists, with each
+  person's status tags right after their name. The front page fits on a laptop screen without scrolling. Typing hints such as "Press Enter to submit form" sit under each text box.
 - **No AI calls from screens.** Only a patient's Send, Finish and a recording reach a model. Doctor, reception and admin
   screens use zero tokens.
 - **Frontend tests with a fake backend.** Streamlit's `AppTest` runs the real pages in pytest while a fake replaces
