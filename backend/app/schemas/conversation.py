@@ -9,7 +9,7 @@ from typing import Annotated
 from pydantic import AwareDatetime, BaseModel, ConfigDict, StringConstraints
 
 from app.agent.prompts import MAX_ANSWER_CHARACTERS
-from app.agent.schemas import Speaker
+from app.agent.schemas import MessageSource, Speaker
 from app.db.models import IntakeStatus
 
 
@@ -27,11 +27,18 @@ class ConversationView(BaseModel):
 
 
 class PatientMessage(BaseModel):
-    """One answer from the patient (typed now; spoken answers arrive as text after speech-to-text)."""
+    """One answer from the patient. A spoken answer is sent as the text the patient checked, with source "voice"."""
 
     model_config = ConfigDict(extra="forbid")
 
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_ANSWER_CHARACTERS)]
+    source: MessageSource = MessageSource.TYPED  # reported by the patient's app; used for notes, never for access
+
+
+class SpokenAnswer(BaseModel):
+    """The words heard in a recording, for the patient to check or correct before sending them."""
+
+    text: str
 
 
 class TurnReply(BaseModel):

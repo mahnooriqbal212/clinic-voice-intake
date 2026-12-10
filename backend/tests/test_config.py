@@ -159,6 +159,30 @@ def test_language_model_defaults():
     assert (settings.llm_timeout_seconds, settings.llm_summary_timeout_seconds) == (8, 25)
 
 
+def test_voice_defaults():
+    settings = Settings()
+    assert settings.stt_model == "openai:gpt-4o-transcribe"
+    assert settings.llm_transliteration_model == "groq:openai/gpt-oss-20b"
+    assert settings.stt_timeout_seconds == 20
+    assert (settings.voice_max_seconds, settings.voice_max_kilobytes, settings.patient_max_voice_clips) == (60, 2048, 20)
+
+
+@pytest.mark.parametrize("name", ["stt_model", "llm_transliteration_model"])
+def test_voice_model_settings_need_a_known_provider(monkeypatch, name):
+    set_env(monkeypatch, **{name: "whisper-large-v3"})
+    with pytest.raises(ValidationError, match=name):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "name", ["stt_timeout_seconds", "voice_max_seconds", "voice_max_kilobytes", "patient_max_voice_clips"]
+)
+def test_voice_numbers_must_be_positive(monkeypatch, name):
+    set_env(monkeypatch, **{name: "0"})
+    with pytest.raises(ValidationError, match=name):
+        Settings()
+
+
 def test_intake_conversation_limit_defaults():
     settings = Settings()
     assert (settings.intake_max_patient_turns, settings.patient_max_messages) == (20, 30)

@@ -14,6 +14,7 @@ from app.agent.schemas import (
     MatchKind,
     Medicine,
     MedicineMention,
+    MessageSource,
     SafetyResult,
     SavedState,
     Speaker,
@@ -93,12 +94,23 @@ def test_known_answers_json_leaves_out_empty_fields():
 def test_transcript_round_trip():
     turns = [
         new_turn(Speaker.ASSISTANT, "Hello", NOW),
-        new_turn(Speaker.PATIENT, "Sir mein dard hai", NOW, SafetyResult.SAFE),
+        new_turn(Speaker.PATIENT, "Sir mein dard hai", NOW, SafetyResult.SAFE, MessageSource.VOICE),
     ]
     stored = dump_transcript(turns)
-    assert stored[1] == {"role": "patient", "text": "Sir mein dard hai", "at": "2026-12-10T09:00:00Z", "check": "safe"}
+    assert stored[1] == {
+        "role": "patient",
+        "text": "Sir mein dard hai",
+        "at": "2026-12-10T09:00:00Z",
+        "check": "safe",
+        "source": "voice",
+    }
     assert read_transcript(stored) == turns
     assert read_transcript(None) == []
+
+
+def test_turns_saved_before_the_source_existed_still_read():
+    stored = [{"role": "patient", "text": "Sir mein dard hai", "at": "2026-12-10T09:00:00Z", "check": "safe"}]
+    assert read_transcript(stored)[0].source is None
 
 
 def test_transcript_times_need_a_time_zone():

@@ -50,6 +50,7 @@ class LLMJob(StrEnum):
     EXTRACTION = "extraction"
     QUESTION = "question"
     SUMMARY = "summary"
+    TRANSLITERATION = "transliteration"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +68,7 @@ JOBS: dict[LLMJob, JobSettings] = {
     LLMJob.EXTRACTION: JobSettings("llm_extraction_model", max_tokens=800),  # reply: a few changed fields
     LLMJob.QUESTION: JobSettings("llm_question_model", max_tokens=400),  # reply: one short question
     LLMJob.SUMMARY: JobSettings("llm_summary_model", max_tokens=2000, long_running=True),
+    LLMJob.TRANSLITERATION: JobSettings("llm_transliteration_model", max_tokens=800),  # reply: the same words
 }
 
 # Model families that think before answering: they accept reasoning_effort, and OpenAI's refuse a temperature

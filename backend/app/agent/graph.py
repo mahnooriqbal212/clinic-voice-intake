@@ -39,6 +39,7 @@ from app.agent.questions import write_next_question
 from app.agent.retriever import GuidelineMatch
 from app.agent.schemas import (
     QUESTION_PLAN,
+    MessageSource,
     SafetyResult,
     SavedState,
     Speaker,
@@ -76,6 +77,7 @@ class TurnState(TypedDict, total=False):
     language: IntakeLanguage
     now: datetime
     answer: str | None  # None: the patient pressed Finish
+    source: MessageSource  # typed or spoken (missing means typed)
     transcript: list[TranscriptTurn]
     saved: SavedState
     safety: SafetyResult | None
@@ -122,7 +124,8 @@ async def check_answer(state: TurnState, config: RunnableConfig) -> TurnState:
     """Emergency check on the answer, then the answer joins the transcript with its result."""
     answer, transcript = state["answer"] or "", state["transcript"]
     safety = await check_for_emergency(last_question(transcript), answer, tools_from(config).emergency_model)
-    patient_turn = new_turn(Speaker.PATIENT, answer, state["now"], safety)
+    source = state.get("source", MessageSource.TYPED)
+    patient_turn = new_turn(Speaker.PATIENT, answer, state["now"], safety, source)
     replies = [fixed_text(SAFETY_MESSAGES[safety], state["language"])] if safety in SAFETY_MESSAGES else []
     return {"safety": safety, "transcript": [*transcript, patient_turn], "replies": replies}
 

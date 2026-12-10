@@ -113,6 +113,32 @@ class TurnInProgressError(ConflictError):
     message = "Your last message is still being answered. Please wait a moment."
 
 
+VOICE_FALLBACK_MESSAGE = "We could not hear that clearly. Please try again or type your answer."
+
+
+class AudioInvalidError(BadRequestError):
+    """The upload is not a recording we can use (not WAV, damaged, too short or too long)."""
+
+    code = "audio_invalid"
+    message = "We could not use this recording. Please record your answer again or type it."
+
+
+class AudioTooLargeError(AppError):
+    """The upload is larger than the size limit; it is refused before being read in full."""
+
+    status_code = HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    code = "audio_too_large"
+    message = "This recording is too long. Please give a shorter answer or type it."
+
+
+class VoiceNotUnderstoodError(AppError):
+    """The recording was fine, but no words could be heard in it (for example only silence)."""
+
+    status_code = HTTPStatus.UNPROCESSABLE_ENTITY
+    code = "voice_not_understood"
+    message = VOICE_FALLBACK_MESSAGE
+
+
 class TooManyRequestsError(AppError):
     """Too many tries in a short time (rate limit or login lock)."""
 
@@ -127,6 +153,13 @@ class ServiceUnavailableError(AppError):
     status_code = HTTPStatus.SERVICE_UNAVAILABLE
     code = "service_unavailable"
     message = "This service is busy right now. Please try again in a moment."
+
+
+class VoiceUnavailableError(ServiceUnavailableError):
+    """Speech-to-text failed or took too long. Typing an answer still works."""
+
+    code = "voice_unavailable"
+    message = VOICE_FALLBACK_MESSAGE
 
 
 def build_error_body(code: str, message: str, **extra: Any) -> dict[str, dict[str, Any]]:

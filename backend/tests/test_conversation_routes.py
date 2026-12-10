@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy import select, text
 
-from app.agent.schemas import SafetyResult, Speaker, read_state, read_transcript
+from app.agent.schemas import MessageSource, SafetyResult, Speaker, read_state, read_transcript
 from app.agent.summary import STRUCTURED_ANSWERS_MODEL, EndReason, SummaryDraft
 from app.agent.texts import CHECK_FAILED_MESSAGE, FixedText, fixed_text
 from app.config import get_settings
@@ -102,6 +102,27 @@ async def test_a_message_gets_the_next_question_and_is_saved_encrypted(app_clien
     assert read_state(intake.agent_state).answers.chief_complaint == "headache"
     raw = (await db.execute(text("SELECT transcript, agent_state FROM intake_sessions WHERE id = :id"), {"id": intake.id})).one()
     assert "Sar mein dard" not in raw.transcript and "headache" not in raw.agent_state
+
+
+@pytest.mark.parametrize(("sent", "saved"), [({}, MessageSource.TYPED), ({"source": "voice"}, MessageSource.VOICE)])
+async def test_the_saved_answer_records_how_it_was_given(app_client, db, started, agent, sent, saved):
+    intake, headers = started
+    agent.script_turn()
+
+    response = await app_client.post(MESSAGES, headers=headers, json={"text": "Sar mein dard hai", **sent})
+
+    assert response.status_code == 200
+    assert "source" not in response.json()["replies"][0]
+    await db.refresh(intake)
+    assert read_transcript(intake.transcript)[1].source is saved
+
+
+async def test_an_unknown_source_is_refused(app_client, started, agent):
+    _intake, headers = started
+
+    response = await app_client.post(MESSAGES, headers=headers, json={"text": "hi", "source": "telepathy"})
+
+    assert response.status_code == 422
 
 
 async def test_the_conversation_reply_shows_every_message_but_never_the_check(app_client, started, agent):

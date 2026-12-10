@@ -3,7 +3,7 @@
 import pytest
 
 from app.agent.graph import GENERAL_TOPIC, MAX_ASKS_PER_FIELD, get_turn_graph, next_field, run_turn
-from app.agent.schemas import QUESTION_PLAN, IntakeAnswers, SafetyResult, SavedState, Speaker
+from app.agent.schemas import QUESTION_PLAN, IntakeAnswers, MessageSource, SafetyResult, SavedState, Speaker
 from app.agent.summary import STRUCTURED_ANSWERS_MODEL, EndReason
 from app.agent.texts import FixedText, fixed_text
 from app.db.models import IntakeLanguage
@@ -67,6 +67,21 @@ async def test_the_transcript_gets_the_answer_with_its_check_then_the_replies():
         (Speaker.PATIENT, "headache", SafetyResult.SAFE),
         (Speaker.ASSISTANT, "Since when?", None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("given", "saved"), [(None, MessageSource.TYPED), (MessageSource.VOICE, MessageSource.VOICE)], ids=["typed", "voice"]
+)
+async def test_the_patient_turn_records_how_the_answer_was_given(given, saved):
+    agent = FakeAgent()
+    agent.script_turn()
+    state = turn_input("headache")
+    if given is not None:
+        state["source"] = given
+
+    transcript = (await run_turn(state, agent.tools()))["transcript"]
+
+    assert [turn.source for turn in transcript] == [None, saved, None]  # greeting, answer, question
 
 
 async def test_each_step_sees_the_question_the_patient_answered():

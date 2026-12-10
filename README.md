@@ -9,7 +9,8 @@ It **never diagnoses or prescribes**. It only gathers information.
 **API docs:** _coming soon_ · **Demo video (2 min):** _coming soon_
 
 ## Features
-- Consent screen, then voice conversation with live transcript (Urdu or English)
+- Consent screen, then a conversation in English, Urdu or Roman Urdu: speak or type; spoken answers become text
+  the patient checks before sending
 - Agentic RAG: the agent decides when to search clinic guidelines and what to ask next
 - AI emergency detection with a "call emergency services" message
 - Structured summary: complaint, duration, history, medicines, allergies, red flags
@@ -29,12 +30,13 @@ flowchart LR
   API --> RD[(Redis)]
   API --> AG[LangGraph agent]
   AG --> PC[(Pinecone guidelines)]
-  AG --> LLM[Groq + OpenAI LLMs, Whisper]
+  AG --> LLM[Groq + OpenAI LLMs]
+  API --> STT[OpenAI speech-to-text]
   AG -.traces.-> LS[LangSmith]
 ```
 
 ## Tech stack
-FastAPI · Streamlit · LangGraph · Groq + OpenAI (LLMs) · Whisper · Pinecone · PostgreSQL · Redis · LangSmith · Docker · GitHub Actions · Render
+FastAPI · Streamlit · LangGraph · Groq + OpenAI (LLMs) · OpenAI gpt-4o-transcribe (speech-to-text) · Pinecone · PostgreSQL · Redis · LangSmith · Docker · GitHub Actions · Render
 
 ## Roles
 | Role | Can see | Can do |
@@ -329,6 +331,40 @@ Key choices and why they were made.
   intake's own name, phone and date of birth, plus emails, phone numbers, CNICs, dates and "my name is..." phrases,
   are replaced by "[redacted]" before anything is uploaded. Token counts and step timings stay visible.
 
+### Spoken answers (voice)
+- **Speech becomes text the patient checks, then a normal message.** The voice endpoint only returns the words it
+  heard. The patient fixes any wrong word and presses Send, and the text goes through exactly the same path as typing:
+  emergency check first, then notes, guardrails, the one-message-at-a-time lock and audit entries. Why: a misheard
+  word ("15" for "50") would otherwise become a "fact" in the doctor's notes, and words a speech model invents on a
+  silent clip are seen and deleted. Cost: one extra tap. Rejected: one endpoint that hears and answers in one go.
+- **Speech-to-text: OpenAI gpt-4o-transcribe.** Chosen after a live test with synthetic clips in English, Urdu and
+  mixed Urdu-English. It got Urdu script, punctuation and medicine names exactly right in about 2 seconds.
+  Groq's whisper-large-v3 was nearly as good and faster; whisper-large-v3-turbo often wrote broken Latin
+  letters; gpt-4o-mini-transcribe wrote Hindi script even when told the language was Urdu. The model is one
+  setting, so switching back to Groq is a one-line change.
+- **Roman Urdu patients see Latin letters.** Speech-to-text has no "Roman Urdu" language, so spoken Urdu comes back
+  in Urdu script. For a patient who chose Roman Urdu, one small, fast model call (about 0.6 s) rewrites it in
+  Latin letters: same words, same order, nothing translated. If that call fails, or its reply looks like
+  different words, the Urdu-script text is kept: still correct, and the assistant reads it. No call is made
+  when the text has no Urdu script.
+- **The recording is never stored.** It stays in memory for one request and is thrown away. It is never written to
+  disk, the database, logs or LangSmith. The audio goes to the provider through its own SDK, never through
+  LangChain, so tracing cannot pick it up. Each saved patient message records whether it was typed or spoken, so
+  the doctor knows which odd words may be mishearings.
+- **No new package for uploads.** The recording is the raw request body (audio/wav), read by our own code with a
+  size cap. A normal file upload would need python-multipart and writes uploads over 1 MB to a temporary file on
+  disk, so patient audio would briefly touch the disk.
+- **Checked before any paid call.** At most 2 MB and 0.5 to 60 seconds. The first bytes must say "WAV", whatever the
+  request claims. The length is worked out from the sound data, not the file header, which can lie. Only WAV is
+  accepted because the app's microphone records WAV, and measuring other formats would need ffmpeg.
+- **Its own limit.** Every recording costs money even if never sent, so each intake may send 20 per 15 minutes,
+  counted before the upload is read (junk uploads count too). If Redis is down, the endpoint refuses (fails closed).
+  A recording is not a message: only Send counts toward the message limit.
+- **Failures never stop the intake.** A 20-second time limit and one more try for timeouts and network or server
+  errors; a refused upload is not retried. The patient sees "We could not hear that clearly. Please try again or type
+  your answer." Typing always works. Silence, or a model that returns its hint text on silence, gets the same
+  message. The database connection is released before speech-to-text runs, as with the AI calls.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
@@ -397,6 +433,11 @@ fails closed, advice never reaches the patient, patient words stay data, and the
 A few live checks against the real Groq and OpenAI models (synthetic answers, under one US cent) run only when asked:
 ```bash
 docker compose exec -e RUN_LIVE_LLM=1 backend pytest -v tests/test_llm_live.py
+```
+Speech-to-text is replaced by a fake in normal test runs, and test recordings are built in memory. Three live checks
+use two synthetic computer-voice clips in `backend/tests/audio/` (English, and Urdu with the Roman Urdu rewrite):
+```bash
+docker compose exec -e RUN_LIVE_VOICE=1 backend pytest -v tests/test_voice_live.py
 ```
 
 ## Deployment

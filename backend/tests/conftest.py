@@ -23,6 +23,7 @@ from app.agent.llm import get_chat_model
 from app.config import Settings, get_settings
 from app.db.base import Base
 from app.security.encryption import get_fernet
+from app.services.speech import get_transcriber
 
 FAKE_ENV = {
     "APP_ENV": "development",
@@ -41,9 +42,12 @@ TEST_REDIS_DATABASE = "/15"  # Redis is emptied in every test, so only database 
 # The live Pinecone test is opt-in: only then is the real key kept aside, before the cleanup below removes it
 RUN_LIVE_PINECONE = os.environ.get("RUN_LIVE_PINECONE") == "1"
 LIVE_PINECONE_API_KEY = os.environ.get("PINECONE_API_KEY") if RUN_LIVE_PINECONE else None
-# The live model tests are opt-in too: only then are the real Groq and OpenAI keys kept aside
+# The live model and speech tests are opt-in too: only then are the real Groq and OpenAI keys kept aside
 RUN_LIVE_LLM = os.environ.get("RUN_LIVE_LLM") == "1"
-LIVE_LLM_KEYS = {name: os.environ.get(name) for name in ("GROQ_API_KEY", "OPENAI_API_KEY")} if RUN_LIVE_LLM else {}
+RUN_LIVE_VOICE = os.environ.get("RUN_LIVE_VOICE") == "1"
+LIVE_LLM_KEYS = (
+    {name: os.environ.get(name) for name in ("GROQ_API_KEY", "OPENAI_API_KEY")} if RUN_LIVE_LLM or RUN_LIVE_VOICE else {}
+)
 
 
 def use_only_fake_settings() -> None:
@@ -57,7 +61,7 @@ def use_only_fake_settings() -> None:
 use_only_fake_settings()
 
 
-CACHED_BUILDERS = (get_settings, get_fernet, get_chat_model)  # each one is built from the settings
+CACHED_BUILDERS = (get_settings, get_fernet, get_chat_model, get_transcriber)  # each one is built from the settings
 
 
 @pytest.fixture(autouse=True)

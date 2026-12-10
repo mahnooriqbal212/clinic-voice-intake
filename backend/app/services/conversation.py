@@ -23,7 +23,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.graph import AgentTools, TurnState, run_turn
 from app.agent.retriever import retrieve_guidelines
-from app.agent.schemas import SafetyResult, TranscriptTurn, dump_state, dump_transcript, read_state, read_transcript
+from app.agent.schemas import (
+    MessageSource,
+    SafetyResult,
+    TranscriptTurn,
+    dump_state,
+    dump_transcript,
+    read_state,
+    read_transcript,
+)
 from app.agent.summary import DraftedSummary
 from app.agent.tracing import private_values, traced_run, tracing_enabled
 from app.config import get_settings
@@ -129,11 +137,14 @@ async def trace_redaction_values(db: AsyncSession, patient: PatientIntake) -> li
     return private_values(row.full_name, row.phone, row.date_of_birth) if row else []
 
 
-def build_turn_input(intake: IntakeSession, answer: str | None, now: datetime) -> TurnState:
+def build_turn_input(
+    intake: IntakeSession, answer: str | None, now: datetime, source: MessageSource = MessageSource.TYPED
+) -> TurnState:
     return {
         "language": intake_language(intake),
         "now": now,
         "answer": answer,
+        "source": source,
         "transcript": read_transcript(intake.transcript),
         "saved": read_state(intake.agent_state),
         "replies": [],
@@ -182,14 +193,22 @@ def build_turn_reply(intake: IntakeSession, result: TurnState) -> TurnReply:
 
 
 async def take_turn(
-    db: AsyncSession, redis: Redis, patient: PatientIntake, answer: str | None, tools: AgentTools
+    db: AsyncSession,
+    redis: Redis,
+    patient: PatientIntake,
+    answer: str | None,
+    tools: AgentTools,
+    source: MessageSource = MessageSource.TYPED,
 ) -> TurnReply:
-    """Handle one patient message (or Finish when `answer` is None) and save the result. Commits."""
+    """Handle one patient message (or Finish when `answer` is None) and save the result. Commits.
+
+    A spoken answer arrives here as the text the patient checked, so it takes exactly the same path as typing.
+    """
     intake = patient.intake
     owner = await acquire_turn_lock(redis, intake)
     try:
         now = datetime.now(UTC)
-        turn_input = build_turn_input(intake, answer, now)
+        turn_input = build_turn_input(intake, answer, now, source)
         redaction_values = await trace_redaction_values(db, patient)
         await db.commit()  # end the read transaction: no database connection waits on the models
         with traced_run(redaction_values):

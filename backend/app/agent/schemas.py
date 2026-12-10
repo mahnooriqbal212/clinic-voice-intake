@@ -216,13 +216,21 @@ class SafetyResult(StrEnum):
     FAILED = "failed"  # the check could not run: never treated as safe
 
 
+class MessageSource(StrEnum):
+    """How the patient gave an answer. Spoken answers were turned into text and checked by the patient."""
+
+    TYPED = "typed"
+    VOICE = "voice"
+
+
 class TranscriptTurn(BaseModel):
-    """One message of the conversation. Patient turns carry their emergency check result."""
+    """One message of the conversation. Patient turns carry their emergency check result and how they were given."""
 
     role: Speaker
     text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_TURN_CHARACTERS)]
     at: AwareDatetime
     check: SafetyResult | None = None
+    source: MessageSource | None = None  # patient turns only; older turns without it were typed
 
 
 TRANSCRIPT = TypeAdapter(list[TranscriptTurn])
@@ -238,8 +246,14 @@ def dump_transcript(turns: list[TranscriptTurn]) -> JSONValue:
     return TRANSCRIPT.dump_python(turns, mode="json")
 
 
-def new_turn(role: Speaker, text: str, at: datetime, check: SafetyResult | None = None) -> TranscriptTurn:
-    return TranscriptTurn(role=role, text=text, at=at, check=check)
+def new_turn(
+    role: Speaker,
+    text: str,
+    at: datetime,
+    check: SafetyResult | None = None,
+    source: MessageSource | None = None,
+) -> TranscriptTurn:
+    return TranscriptTurn(role=role, text=text, at=at, check=check, source=source)
 
 
 class SavedState(BaseModel):

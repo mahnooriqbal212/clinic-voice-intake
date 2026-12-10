@@ -41,3 +41,5 @@ CLAUDE.md
 *.wav
 *.mp3
 uploads/
+# Except the synthetic computer-voice clips used by the live speech test
+!backend/tests/audio/*.wav

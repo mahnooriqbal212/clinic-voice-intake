@@ -81,8 +81,16 @@ class Settings(BaseSettings):
     llm_extraction_model: str = "groq:openai/gpt-oss-20b"
     llm_question_model: str = "groq:openai/gpt-oss-120b"  # larger: writes what the patient reads, in Urdu too
     llm_summary_model: str = "openai:gpt-5.4-mini"  # strongest: runs once per intake
+    llm_transliteration_model: str = "groq:openai/gpt-oss-20b"  # small and fast: Urdu script -> Roman Urdu
     llm_timeout_seconds: PositiveInt = 8  # longest wait for one model reply before giving up
     llm_summary_timeout_seconds: PositiveInt = 25  # the summary is longer, so it may take longer
+
+    # Spoken answers (speech-to-text). Audio is never stored: only the text it becomes.
+    stt_model: str = "openai:gpt-4o-transcribe"  # "<provider>:<model>", same form as the language models
+    stt_timeout_seconds: PositiveInt = 20  # longest wait for one transcription before giving up
+    voice_max_seconds: PositiveInt = 60  # the longest clip accepted (one spoken answer)
+    voice_max_kilobytes: PositiveInt = 2048  # the largest upload accepted (60 s of 16 kHz mono WAV is about 1900 KB)
+    patient_max_voice_clips: PositiveInt = 20  # clips one intake may send per patient window
 
     # Intake conversation limits (each patient message costs model calls)
     intake_max_patient_turns: PositiveInt = 20  # the intake ends after this many patient messages
@@ -99,7 +107,14 @@ class Settings(BaseSettings):
         """Browsers send the origin without a trailing slash, so store it the same way."""
         return origin.rstrip("/")
 
-    @field_validator("llm_emergency_model", "llm_extraction_model", "llm_question_model", "llm_summary_model")
+    @field_validator(
+        "llm_emergency_model",
+        "llm_extraction_model",
+        "llm_question_model",
+        "llm_summary_model",
+        "llm_transliteration_model",
+        "stt_model",
+    )
     @classmethod
     def check_model_choice(cls, choice: str) -> str:
         """Refuse a model setting without a known provider, so a typo stops the app at startup."""
