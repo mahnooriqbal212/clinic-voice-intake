@@ -94,5 +94,6 @@ def backend(monkeypatch) -> FakeBackend:
     import ui.api
 
     fake = FakeBackend()
+    fake.on("GET", "/health", {"status": "ok"})  # like the real backend: always answers, tests may override it
     monkeypatch.setattr(ui.api, "send", fake.send)
     return fake

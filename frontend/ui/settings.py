@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(default=15, gt=0)  # staff screens and simple patient reads
     turn_timeout_seconds: float = Field(default=110, gt=0)  # a patient answer (and the summary at the end)
     voice_timeout_seconds: float = Field(default=60, gt=0)  # speech-to-text with one retry, plus the Roman rewrite
+    wake_timeout_seconds: float = Field(default=90, gt=0)  # a sleeping hosted backend needs up to about a minute
 
     @field_validator("backend_url")
     @classmethod

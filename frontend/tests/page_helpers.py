@@ -7,6 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 from tests.conftest import HOME
 from ui.session import SESSION_KEY, StaffSession
+from ui.wake import AWAKE_KEY
 
 PATIENT_PAGE = "pages/patient.py"
 RUN_SECONDS = 20
@@ -40,9 +41,16 @@ def token_reply(role: str, token: str = "staff-token", must_change_password: boo
     }
 
 
+def awake_app() -> AppTest:
+    """The whole app with the backend already marked awake, so page tests see only their own backend calls."""
+    app = AppTest.from_file(HOME, default_timeout=RUN_SECONDS)
+    app.session_state[AWAKE_KEY] = datetime.now(UTC)
+    return app
+
+
 def app_for(session: StaffSession | None = None, **state: Any) -> AppTest:
     """The whole app (Home.py decides the page), optionally signed in and with values already in the tab session."""
-    app = AppTest.from_file(HOME, default_timeout=RUN_SECONDS)
+    app = awake_app()
     if session is not None:
         app.session_state[SESSION_KEY] = session
     for key, value in state.items():
@@ -51,7 +59,7 @@ def app_for(session: StaffSession | None = None, **state: Any) -> AppTest:
 
 
 def patient_app(token: str | None = "link-token") -> AppTest:
-    app = AppTest.from_file(HOME, default_timeout=RUN_SECONDS)
+    app = awake_app()
     app.switch_page(PATIENT_PAGE)
     if token is not None:
         app.query_params["t"] = token

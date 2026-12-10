@@ -39,11 +39,12 @@ UNREADABLE_REPLY_MESSAGE = "Something went wrong. Please try again."
 
 
 class Wait(StrEnum):
-    """How long a call may take: most calls are quick; a patient answer and a recording take longer."""
+    """How long a call may take: most calls are quick; a patient answer, a recording and waking the backend take longer."""
 
     NORMAL = "normal"
     TURN = "turn"
     VOICE = "voice"
+    WAKE = "wake"
 
 
 class FieldProblem(NamedTuple):
@@ -82,6 +83,7 @@ def timeout_for(wait: Wait) -> tuple[float, float]:
         Wait.NORMAL: settings.request_timeout_seconds,
         Wait.TURN: settings.turn_timeout_seconds,
         Wait.VOICE: settings.voice_timeout_seconds,
+        Wait.WAKE: settings.wake_timeout_seconds,
     }[wait]
     return settings.connect_timeout_seconds, reply_seconds
 

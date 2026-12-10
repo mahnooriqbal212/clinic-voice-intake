@@ -16,6 +16,7 @@ import streamlit as st
 from ui.labels import Role
 from ui.session import current_user
 from ui.theme import apply_theme
+from ui.wake import ensure_backend_awake
 
 PATIENT_PAGE_PATH = "patient_intake"  # must match the backend's PATIENT_PAGE_PATH ("/patient_intake")
 
@@ -79,4 +80,5 @@ def build_pages() -> list[st.Page]:
 
 st.set_page_config(page_title="Clinic Voice Intake", page_icon=":material/local_hospital:", layout="centered")
 apply_theme()
+ensure_backend_awake()
 st.navigation(build_pages(), position="hidden").run()

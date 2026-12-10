@@ -1,0 +1,88 @@
+# Runs every backend and frontend test on each push and pull request.
+# Render deploys a commit only after these checks pass ("After CI Checks Pass").
+# No real API keys are used: the live AI, Pinecone and voice tests stay skipped.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# Read the code only; this workflow never writes to the repository
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older, still-running check
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    # Throwaway Postgres and Redis, started next to the test machine and deleted after the run.
+    # The password only protects this temporary test database, so it is not a secret.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: clinic
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: clinic
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U clinic -d clinic"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      # The tests refuse a database whose name does not end in _test, and any Redis database other than 15
+      TEST_DATABASE_URL: postgresql+psycopg://clinic:ci-only-password@localhost:5432/clinic_test
+      TEST_REDIS_URL: redis://localhost:6379/15
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: Install packages
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q
+
+  frontend:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: frontend/requirements*.txt
+      - name: Install packages
+        run: pip install -r requirements-dev.txt
+      - name: Run tests
+        run: pytest -q

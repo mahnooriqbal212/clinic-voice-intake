@@ -319,6 +319,12 @@ Key choices and why they were made.
   Facts code knows for sure (emergency flags, advice requests, unanswered questions, why the intake ended) never
   come from the AI. If the AI fails, or its overview looks like advice, the draft is built from the structured
   answers alone, so the doctor always gets one. The AI's original stays frozen next to the doctor's edits.
+- **A dose in the summary is reporting, not advice.** The first traced end-to-end run showed the advice screen
+  throwing away a good overview because it said "the patient takes Panadol 500 mg twice a day": the rule "a number
+  followed by mg" exists to stop the assistant giving a dose to the patient. Now the summary, which only the doctor
+  reads, skips that one rule; every other advice check still applies, and questions to the patient keep the dose
+  rule. Rejected: allowing only doses the patient said (more matching code, easy to get wrong) and leaving it as it
+  was (most real visits mention a dose, so most doctors would lose the AI overview).
 - **AI replies are cleaned in code, not just in prompts.** The live test showed a real model filling every field it
   was told about: "not specified" in text fields, and "allergies: []" (meaning "said none") when allergies were
   never mentioned. That would have skipped questions nobody asked. So filler words count as "not given", and an
@@ -500,6 +506,35 @@ Key choices and why they were made.
 - Asking for another doctor's patient returns "not found", so the API never confirms the patient exists.
 - Docker for everything. Ports open only to the local machine, and production images contain no test tools.
 
+### Deployment and CI
+- **Free hosting for the demo.** Render runs both Docker services on its free plan, with Neon for PostgreSQL, Upstash for
+  Redis and Pinecone for the guidelines, so the demo costs $0. The only cost that grows with use is AI calls. Free Render
+  services sleep after 15 quiet minutes and take about a minute to wake. Rejected: a paid backend ($7/month) all the
+  time. It can be switched on for presentation week and is billed by the second.
+- **A calm "getting ready" screen instead of an error.** Before any page talks to the backend, the app checks the
+  backend's health with a long wait and shows "Getting the clinic system ready. This can take up to a minute." It
+  checks again whenever the tab has been quiet for 10 minutes. When the backend is awake, nothing is shown.
+- **Migrations run when the backend starts.** The backend's start command first brings the database up to date, then
+  creates the first admin if one is configured, then starts the API. If a migration fails, the API does not start, so a
+  half-updated database is never used. Render's "pre-deploy command" would be the textbook place for this, but it is
+  only offered on paid plans. The usual objection, several copies migrating at the same time, does not apply: a free
+  service always runs exactly one copy.
+- **Each part sits where it is fastest.** The app's pages run in Singapore, near patients and staff in Pakistan. The
+  backend, its database and Redis run in US East, next to the AI services and Pinecone that every patient answer uses.
+- **Direct database connection** to Neon over SSL, for the app and the migrations. Our small pool needs no pooler.
+- **Redis never throws keys away** ("eviction" off), because a deleted logout entry or login lock would be a security hole.
+- **Production guidelines loaded once from the developer's machine** into their own Pinecone namespace, so development
+  experiments never touch production.
+- **Real caller addresses behind Render's proxy.** A small piece of code reads the address that Render's proxy added. A
+  caller cannot fake that one, unlike the first address in the forwarding header.
+- **Tests decide every deploy.** GitHub Actions runs all backend tests (with throwaway Postgres and Redis containers) and
+  all frontend tests on every push. Render deploys a commit only "after CI checks pass". No keys or secrets are stored in
+  GitHub, and the live AI tests stay switched off there.
+- **Hosting described in a file** (`render.yaml`), so the setup can be reviewed and rebuilt. Secret values are typed
+  only into Render's dashboard.
+- **Demo data entered through the app itself**, using synthetic patients only, so every record goes through the real,
+  audited screens.
+
 ## Run locally
 ```bash
 git clone https://github.com/mahnooriqbal212/clinic-voice-intake
@@ -539,8 +574,8 @@ docker compose exec backend alembic current           # which version the databa
 docker compose exec backend alembic check             # do the models and the database match?
 docker compose exec backend alembic revision --autogenerate -m "describe the change"   # after editing a model
 ```
-In production, `alembic upgrade head` runs as Render's pre-deploy command, once per deploy and before the new
-version starts. If a migration fails, the deploy stops and the running version is untouched.
+In production, `alembic upgrade head` runs in the backend's start command, before the API starts. If a migration
+fails, the API does not start, so a half-updated database is never served.
 
 ## Tests
 ```bash
@@ -548,6 +583,7 @@ docker compose exec backend pytest
 docker compose exec frontend pytest
 ```
 The frontend tests run the real Streamlit pages with `AppTest` against a fake backend (no network, no keys).
+GitHub Actions (`.github/workflows/ci.yml`) runs both test suites on every push, with throwaway Postgres and Redis.
 
 Backend tests run against a real Postgres test database and a separate Redis database, never the development data.
 They include a whole-app access matrix: every endpoint × every role, plus "no medical fields" checks for reception

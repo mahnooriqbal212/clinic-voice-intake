@@ -25,5 +25,10 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request,os;urllib.request.urlopen(f'http://localhost:{os.getenv(\"PORT\",\"8000\")}/health')" || exit 1
 
-# Render gives a PORT value; locally we use 8000
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Production start (docker-compose.yml replaces this command locally):
+# 1. bring the database schema up to date (does nothing when it already is),
+# 2. create the first admin if ADMIN_EMAIL is set (an existing admin is left alone),
+# 3. start the API; "exec" lets uvicorn receive the host's stop signal directly.
+# If step 1 or 2 fails, the API does not start, so a broken schema is never served.
+# Render gives a PORT value; locally we use 8000.
+CMD ["sh", "-c", "alembic upgrade head && if [ -n \"$ADMIN_EMAIL\" ]; then python -m app.seed_admin; fi && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
