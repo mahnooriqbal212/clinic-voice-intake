@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.guardrails import looks_like_advice
+from app.agent.guardrails import DOSE_PATTERN, looks_like_advice
 from app.agent.texts import FIXED_TEXTS, TEMPLATE_QUESTIONS
 
 ADVICE = [
@@ -40,6 +40,22 @@ SAFE_QUESTIONS = [
 @pytest.mark.parametrize("text", ADVICE)
 def test_advice_is_caught(text):
     assert looks_like_advice(text)
+
+
+REPORTED_DOSE = "The patient says they take Panadol 500 mg twice a day and are allergic to penicillin."
+
+
+def test_a_dose_is_caught_in_text_for_the_patient():
+    assert looks_like_advice(REPORTED_DOSE)
+
+
+def test_a_summary_may_report_the_dose_the_patient_said():
+    assert not looks_like_advice(REPORTED_DOSE, allow_doses=True)
+
+
+@pytest.mark.parametrize("text", [text for text in ADVICE if not DOSE_PATTERN.search(text)])
+def test_every_other_advice_check_still_applies_to_a_summary(text):
+    assert looks_like_advice(text, allow_doses=True)
 
 
 @pytest.mark.parametrize("text", SAFE_QUESTIONS)

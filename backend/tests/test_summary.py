@@ -83,6 +83,13 @@ async def test_an_overview_that_looks_like_advice_is_never_used():
     assert result.draft.answers.location is None  # nothing from a blocked reply is kept
 
 
+async def test_an_overview_reporting_the_patients_own_dose_is_kept():
+    overview = "The patient says they take Panadol 500 mg twice a day and are allergic to penicillin."
+    result = await summarize(scripted(json_reply(overview=overview)))
+    assert result.ai_model != STRUCTURED_ANSWERS_MODEL
+    assert result.draft.overview == overview
+
+
 async def test_no_patient_words_means_no_model_call():
     model = scripted()
     result = await summarize(model, transcript=TRANSCRIPT[:1], saved=SavedState(), end_reason=EndReason.FINISH_PRESSED)

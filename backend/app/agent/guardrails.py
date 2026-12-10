@@ -18,8 +18,8 @@ ENGLISH_PATTERNS = (
     r"\b(?:you should|you must|you need to|please|try to) (?:take|use|start|stop|try|drink|apply|rest|avoid)\b",
     r"\bdon'?t worry\b",
     r"\b(?:not|nothing) (?:serious|to worry)\b",
-    r"\b\d+(?:\.\d+)? ?(?:mg|mcg|ml)\b",
 )
+DOSE_PATTERN = re.compile(r"\b\d+(?:\.\d+)? ?(?:mg|mcg|ml)\b", re.IGNORECASE)
 ROMAN_URDU_PATTERNS = (
     r"\btashkhees\b",
     r"\bnuskh[ae] (?:likh|de)",
@@ -49,6 +49,13 @@ ADVICE_PATTERNS = tuple(
 )
 
 
-def looks_like_advice(text: str) -> bool:
-    """True when the assistant's text seems to diagnose, treat, give a dose, or reassure."""
+def looks_like_advice(text: str, allow_doses: bool = False) -> bool:
+    """True when the assistant's text seems to diagnose, treat, give a dose, or reassure.
+
+    allow_doses skips only the dose check. The doctor's summary uses it, because it reports the dose the
+    patient said they take ("Panadol 500 mg twice a day"); every other check still applies there.
+    Text shown to the patient always keeps the dose check.
+    """
+    if not allow_doses and DOSE_PATTERN.search(text):
+        return True
     return any(pattern.search(text) for pattern in ADVICE_PATTERNS)

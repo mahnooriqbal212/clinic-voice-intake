@@ -141,7 +141,7 @@ async def draft_summary(
     except LLMUnavailableError:
         logger.warning("Summary model failed; the draft is built from the structured answers")
         return from_structured_answers()
-    if looks_like_advice(reply.overview):
+    if looks_like_advice(reply.overview, allow_doses=True):
         logger.warning("A summary overview was blocked by the advice guard; the structured answers are used")
         return from_structured_answers()
     answers = merge_answers(saved.answers, reply.updates)
