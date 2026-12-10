@@ -11,7 +11,7 @@ from typing import Any
 import streamlit as st
 
 from ui.api import ApiError
-from ui.components import ATTENTION_HELP, empty_state, flash, page_header, show_error, show_visit_badges
+from ui.components import ATTENTION_HELP, empty_state, flash, show_error, show_visit_badges
 from ui.dates import at_local, day_bounds, show_day, show_moment, show_time, today
 from ui.labels import AppointmentStatus, IntakeStatus, Role
 from ui.memory import forget, forget_prefix, remembered
@@ -416,7 +416,6 @@ def show_booking_tab() -> None:
 
 
 open_staff_page(Role.RECEPTIONIST, "Reception")
-page_header("Reception", "Visits, patient links and bookings. Medical details are never shown here.")
 visits_tab, patients_tab, booking_tab = st.tabs([":material/event_note: Visits", ":material/group: Patients", ":material/event_available: Book a visit"])
 with visits_tab:
     show_visits_tab()

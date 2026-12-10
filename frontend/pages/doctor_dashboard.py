@@ -16,7 +16,7 @@ from ui.components import (
     Badge,
     empty_state,
     flash,
-    page_header,
+    section_header,
     show_badge,
     show_error,
     show_text,
@@ -126,7 +126,7 @@ def show_visit_row(visit: dict[str, Any], day: date) -> None:
 
 
 def show_my_day() -> None:
-    page_header("My visits", "Open a visit to read the patient's intake summary.")
+    section_header("My visits", "Open a visit to read the patient's intake summary.")
     day_column, refresh_column = st.columns([3, 1], vertical_alignment="bottom")
     day = day_column.date_input("Day", value=today(), key=DAY, format="DD/MM/YYYY")
     refresh_column.button("Refresh", icon=":material/refresh:", on_click=refresh_day, width="stretch")
@@ -445,7 +445,7 @@ def show_on_request(appointment_id: str, part: str, label: str, icon: str, show:
 
 def show_visit_header(visit: dict[str, Any]) -> None:
     st.button("Back to my visits", icon=":material/arrow_back:", on_click=close_visit)
-    page_header(
+    section_header(
         visit["patient_name"],
         f"Age {age_on(visit['patient_date_of_birth'], today())} · Visit {show_moment(visit['scheduled_at'])}",
     )

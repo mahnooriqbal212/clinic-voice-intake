@@ -1,16 +1,155 @@
-"""The one CSS helper of the app: spacing, larger buttons, gentle fades and right-to-left text.
+"""The one style helper of the app: spacing, button colours, cards, gentle fades, right-to-left text and the
+light / dark switch in the top bar.
 
-Colours live only in .streamlit/config.toml ([theme.light] and [theme.dark]). This CSS sets no colour at all, so
-both themes stay correct and the palette changes in one place. Movement is switched off for people who ask their
+Colours live only in .streamlit/config.toml ([theme.light] and [theme.dark]). The few colours used here are read
+from there and written as CSS light-dark(light, dark): Streamlit marks its app area as light or dark, so the
+browser picks the right one at once when the theme changes. Movement is switched off for people who ask their
 device for reduced motion.
+
+The top bar holds Streamlit's own menu (⋮). Python cannot place widgets in that bar, so a small script adds three
+buttons (Light, Dark, Device) beside the menu. Each one presses the matching theme choice inside Streamlit's menu
+while the menu is kept invisible, so the switch is Streamlit's own: instant, remembered by the browser, and the
+signed-in session is kept. If the script cannot find the menu, the buttons are simply not added and the theme
+choice stays in the ⋮ menu.
 """
 
 import streamlit as st
 
 RTL_CLASS = "clinic-rtl"
 CARD_KEY_PREFIX = "st-key-clinic-card-"  # Streamlit gives a keyed container the class "st-key-<key>"
+TAB_ACTION_KEY = "clinic-tab-action"
+STYLE_HOLDER_KEY = "clinic-style"
+FALLBACK_BUTTON_COLOUR = "rgba(127, 127, 127, 0.16)"
 
-CLINIC_CSS = f"""
+THEME_BAR_SCRIPT = """
+<script>
+(() => {
+  if (window.clinicThemeBar) return;  // once per browser tab
+  window.clinicThemeBar = true;
+
+  const BAR_ID = "clinic-theme-bar";
+  const MENU = '[data-testid="stMainMenu"]';
+  const MENU_BUTTON = '[data-testid="stMainMenuButton"]';
+  const MENU_POPOVER = '[data-testid="stMainMenuPopover"]';
+  const CHECKED_CHOICE = '[data-testid^="stMainMenuItem-theme-"][aria-checked="true"]';
+  // Icons are built with DOM calls: Streamlit's HTML cleaner drops a script whose text holds markup
+  const SVG = "http://www.w3.org/2000/svg";
+  const ICONS = {
+    Light: [["circle", { cx: 12, cy: 12, r: 4 }],
+            ["path", { d: "M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" }]],
+    Dark: [["path", { d: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" }]],
+    System: [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M12 3a9 9 0 0 1 0 18z", fill: "currentColor" }]],
+  };
+
+  function makeIcon(choice) {
+    const icon = document.createElementNS(SVG, "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    ICONS[choice].forEach(([tag, attributes]) => {
+      const shape = document.createElementNS(SVG, tag);
+      Object.entries(attributes).forEach(([name, value]) => shape.setAttribute(name, String(value)));
+      icon.appendChild(shape);
+    });
+    return icon;
+  }
+  const CHOICES = [["Light", "Light theme"], ["Dark", "Dark theme"], ["System", "Same as this device"]];
+  const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+  async function waitUntil(test, tries = 40) {
+    for (let i = 0; i < tries; i += 1) {
+      const found = test();
+      if (found) return found;
+      await pause(25);
+    }
+    return null;
+  }
+
+  async function withHiddenMenu(action) {
+    const button = document.querySelector(MENU_BUTTON);
+    if (!button) return null;
+    document.body.classList.add("clinic-menu-hidden");
+    try {
+      if (button.getAttribute("aria-expanded") !== "true") button.click();
+      const popover = await waitUntil(() => document.querySelector(MENU_POPOVER));
+      const result = popover ? action(popover) : null;
+      if (document.querySelector(MENU_POPOVER)) button.click();
+      await waitUntil(() => !document.querySelector(MENU_POPOVER));
+      button.blur();
+      return result;
+    } finally {
+      document.body.classList.remove("clinic-menu-hidden");
+    }
+  }
+
+  function markChosen(choice) {
+    document.querySelectorAll(`#${BAR_ID} button`).forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.choice === choice));
+    });
+  }
+
+  function readChoice(popover) {
+    const item = popover.querySelector(CHECKED_CHOICE);
+    return item ? item.dataset.testid.replace("stMainMenuItem-theme-", "") : null;
+  }
+
+  async function choose(choice) {
+    const done = await withHiddenMenu((popover) => {
+      const item = popover.querySelector(`[data-testid="stMainMenuItem-theme-${choice}"]`);
+      if (item) item.click();
+      return Boolean(item);
+    });
+    if (done) markChosen(choice);
+  }
+
+  function makeButton([choice, label]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.choice = choice;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.appendChild(makeIcon(choice));
+    button.addEventListener("click", () => choose(choice));
+    return button;
+  }
+
+  async function addBar() {
+    const menu = document.querySelector(MENU);
+    if (!menu || document.getElementById(BAR_ID)) return;
+    const bar = document.createElement("div");
+    bar.id = BAR_ID;
+    bar.setAttribute("role", "group");
+    bar.setAttribute("aria-label", "Theme");
+    CHOICES.forEach((choice) => bar.appendChild(makeButton(choice)));
+    menu.parentElement.insertBefore(bar, menu);
+    document.body.classList.add("clinic-theme-bar-ready");
+    markChosen(await withHiddenMenu(readChoice));
+  }
+
+  new MutationObserver(() => {
+    if (!document.getElementById(BAR_ID)) addBar();
+  }).observe(document.body, { childList: true, subtree: true });
+  addBar();
+})();
+</script>
+"""
+
+
+def palette_colour(theme: str, name: str) -> str | None:
+    """One colour from config.toml, for example palette_colour("dark", "violetBackgroundColor")."""
+    return st.get_option(f"theme.{theme}.{name}")
+
+
+def light_dark(name: str, fallback: str) -> str:
+    """The CSS value that shows the light palette's colour in light mode and the dark one in dark mode."""
+    light, dark = palette_colour("light", name), palette_colour("dark", name)
+    if not light or not dark:
+        return fallback
+    return f"light-dark({light}, {dark})"
+
+
+def clinic_css() -> str:
+    button_colour = light_dark("violetBackgroundColor", FALLBACK_BUTTON_COLOUR)
+    return f"""
 <style>
 @keyframes clinic-fade-in {{
   from {{ opacity: 0; transform: translateY(4px); }}
@@ -29,22 +168,41 @@ CLINIC_CSS = f"""
 /* Larger, easier buttons */
 [data-testid="stButton"] button,
 [data-testid="stFormSubmitButton"] button,
+[data-testid="stPopoverButton"],
 [data-testid="stLinkButton"] a,
 [data-testid="stDownloadButton"] button {{
   min-height: 2.9rem;
   padding: 0.45rem 1.25rem;
   font-size: 1.02rem;
   font-weight: 600;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease, filter 0.15s ease;
 }}
 [data-testid="stButton"] button:hover,
 [data-testid="stFormSubmitButton"] button:hover,
+[data-testid="stPopoverButton"]:hover,
 [data-testid="stLinkButton"] a:hover {{
   transform: translateY(-1px);
 }}
 
+/* Everyday (non-primary) buttons get the palette's soft violet, so they never melt into the page:
+   light lavender on the light theme, a lighter indigo on the dark one. */
+[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-secondaryFormSubmit"],
+[data-testid="stPopoverButton"] {{
+  background: {FALLBACK_BUTTON_COLOUR};
+  background: {button_colour};
+}}
+[data-testid="stBaseButton-secondary"]:hover,
+[data-testid="stBaseButton-secondaryFormSubmit"]:hover,
+[data-testid="stPopoverButton"]:hover {{
+  filter: brightness(1.08);
+}}
+
+/* Room under the fixed top bar (3.75rem tall) plus a small gap, and no extra space above the page title */
+[data-testid="stMainBlockContainer"] {{ padding-top: 4.5rem; }}
+[data-testid="stMainBlockContainer"] h1 {{ padding-top: 0; }}
+
 /* Comfortable reading */
-[data-testid="stMainBlockContainer"] {{ padding-top: 2.5rem; }}
 [data-testid="stMarkdownContainer"] p {{ line-height: 1.6; }}
 [data-testid="stChatMessage"] p {{ font-size: 1.05rem; }}
 textarea, input {{ font-size: 1.02rem !important; }}
@@ -60,6 +218,18 @@ textarea, input {{ font-size: 1.02rem !important; }}
   text-align: right;
 }}
 
+/* A button placed just before a row of tabs sits at the right end of that row */
+div:has(> .st-key-{TAB_ACTION_KEY}) {{ position: relative; }}
+.st-key-{TAB_ACTION_KEY} {{
+  position: absolute;
+  right: 0;
+  z-index: 2;
+  width: auto !important;
+}}
+@media (max-width: 640px) {{
+  .st-key-{TAB_ACTION_KEY} {{ position: static; }}
+}}
+
 /* Urdu script: right to left, a little larger and more spaced */
 .{RTL_CLASS} {{
   direction: rtl;
@@ -69,8 +239,8 @@ textarea, input {{ font-size: 1.02rem !important; }}
 }}
 
 /* Cards: a surface a little different from the page in both themes. Mixing in a small share of the text
-   colour makes it slightly lighter on a dark page and slightly darker on a light one, so the colours still come
-   from config.toml. The first background line is for browsers without color-mix(). */
+   colour makes it slightly lighter on a dark page and slightly darker on a light one. The first background
+   line is for browsers without color-mix(). */
 [class*="{CARD_KEY_PREFIX}"] {{
   background: rgba(127, 127, 127, 0.08);
   background: color-mix(in srgb, currentColor 7%, transparent);
@@ -78,6 +248,58 @@ textarea, input {{ font-size: 1.02rem !important; }}
   padding: 1.5rem 1.75rem !important;
   gap: 0.9rem;
 }}
+
+/* Light / Dark / Device buttons in the top bar */
+#clinic-theme-bar {{
+  display: flex;
+  gap: 0.15rem;
+  align-items: center;
+  margin-right: 0.5rem;
+  padding: 0.15rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}}
+#clinic-theme-bar button {{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}}
+#clinic-theme-bar button:hover {{ opacity: 1; }}
+#clinic-theme-bar button[aria-pressed="true"] {{
+  opacity: 1;
+  background: {button_colour};
+}}
+#clinic-theme-bar svg {{
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}}
+/* Once the top-bar buttons exist, the ⋮ menu keeps only Print and Record screen */
+.clinic-theme-bar-ready [data-testid="stThemeSwitcher"],
+.clinic-theme-bar-ready [data-testid="stMainMenuDivider"]:has(+ [data-testid="stThemeSwitcher"]),
+.clinic-theme-bar-ready [data-testid="stThemeSwitcher"] + [data-testid="stMainMenuDivider"] {{
+  display: none;
+}}
+.clinic-menu-hidden [data-testid="stMainMenuPopover"] {{ visibility: hidden !important; }}
+
+/* The holder of this style block and script takes no room on the page (its layout wrapper would still take a
+   gap in the column, so it is hidden too) */
+.st-key-{STYLE_HOLDER_KEY},
+[data-testid="stLayoutWrapper"]:has(.st-key-{STYLE_HOLDER_KEY}) {{ display: none; }}
 
 @media (prefers-reduced-motion: reduce) {{
   * {{ animation: none !important; transition: none !important; }}
@@ -87,5 +309,7 @@ textarea, input {{ font-size: 1.02rem !important; }}
 
 
 def apply_theme() -> None:
-    """Add the clinic CSS to the page (a style-only block takes no space on the page)."""
-    st.html(CLINIC_CSS)
+    """Add the clinic style and the top-bar theme buttons to the page. The script is our own fixed text (no
+    user data), which is why it may run."""
+    with st.container(key=STYLE_HOLDER_KEY):
+        st.html(clinic_css() + THEME_BAR_SCRIPT, unsafe_allow_javascript=True)

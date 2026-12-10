@@ -262,3 +262,33 @@ def test_admin_reset_shows_the_temporary_password_once(backend):
     assert len(backend.calls_to("POST", f"/admin/staff/{account['id']}/reset-password")) == 1
     assert [element.value for element in app.code] == ["Temp-Pass-1234"]
     assert not kept_anywhere(app, "Temp-Pass-1234")
+
+
+def test_admin_header_shows_who_is_signed_in_and_one_refresh(backend):
+    backend.on("GET", "/admin/staff", [])
+    backend.on("GET", "/admin/audit-log", {"items": [], "next_before_id": None})
+    app = app_for(staff_session("admin")).run()
+    no_exceptions(app)
+    assert app.title[0].value == "Admin"
+    assert "Signed in as **Test Admin**" in app.caption[0].value
+    assert "Staff accounts and the audit log." not in page_text(app)
+    assert [item.label for item in app.button if item.label == "Refresh"] == ["Refresh"]
+
+
+def test_admin_adds_a_staff_member_from_the_header_pop_up(backend):
+    account = {
+        "id": "66666666-6666-6666-6666-666666666666", "email": "desk@clinic.test", "full_name": "Hina Raza",
+        "role": "receptionist", "must_change_password": True, "is_active": True, "created_at": "2026-12-01T09:00:00+00:00",
+    }
+    backend.on("GET", "/admin/staff", [])
+    backend.on("GET", "/admin/audit-log", {"items": [], "next_before_id": None})
+    backend.on("POST", "/admin/staff", {"account": account, "temporary_password": "Temp-Pass-5678"})
+    app = app_for(staff_session("admin")).run()
+    button(app, "Add a staff member").click().run()
+    app.text_input[0].set_value("Hina Raza")
+    app.text_input[1].set_value("desk@clinic.test")
+    button(app, "Create account").click().run()
+    no_exceptions(app)
+    assert backend.calls_to("POST", "/admin/staff")[0].json["full_name"] == "Hina Raza"
+    assert [element.value for element in app.code] == ["Temp-Pass-5678"]
+    assert not kept_anywhere(app, "Temp-Pass-5678")

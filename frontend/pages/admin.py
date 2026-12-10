@@ -10,7 +10,7 @@ from typing import Any
 import streamlit as st
 
 from ui.api import ApiError
-from ui.components import Badge, empty_state, flash, page_header, show_badge, show_error
+from ui.components import Badge, empty_state, flash, show_badge, show_error
 from ui.dates import day_bounds, show_moment, today
 from ui.errors import wait_text
 from ui.labels import (
@@ -24,12 +24,15 @@ from ui.labels import (
 from ui.memory import forget, forget_prefix, remembered
 from ui.session import staff_call
 from ui.staff_page import open_staff_page
+from ui.theme import TAB_ACTION_KEY
 
 STAFF = "admin:staff"
 AUDIT_PREFIX = "admin:audit:"
 AUDIT_FILTERS = "admin:audit_filters"
 AUDIT_PAGES = "admin:audit_pages"  # the before_id of each page opened so far ("Newer" goes back through them)
-PASSWORD_TO_SHOW = "admin:password_to_show"
+PASSWORD_TO_SHOW = "admin:password_to_show"  # (name, password, reason) for one run only
+NEW_ACCOUNT = "new"
+RESET_ACCOUNT = "reset"
 MAX_NAME = 120
 MAX_EMAIL = 254
 AUDIT_PAGE_SIZE = 50
@@ -67,6 +70,8 @@ def show_password(full_name: str, temporary_password: str, intro: str) -> None:
 
 
 def create_account(full_name: str, email: str, role: Role) -> None:
+    """Create the account from the pop-up, close it, and show the temporary password in its own pop-up on the
+    next run (a pop-up cannot open inside another one)."""
     if not full_name.strip() or not email.strip():
         st.warning("Please fill in the name and email.")
         return
@@ -77,20 +82,37 @@ def create_account(full_name: str, email: str, role: Role) -> None:
         return
     refresh_staff()
     account = reply["account"]
-    show_password(account["full_name"], reply["temporary_password"], f"The account for **{account['full_name']}** is ready.")
+    st.session_state[PASSWORD_TO_SHOW] = (account["full_name"], reply["temporary_password"], NEW_ACCOUNT)
+    st.rerun()
 
 
-def show_add_account() -> None:
-    with st.expander("Add a staff member", icon=":material/person_add:"):
-        with st.form("add_staff"):
-            full_name = st.text_input("Full name", max_chars=MAX_NAME)
-            email = st.text_input("Email (used to sign in)", max_chars=MAX_EMAIL, type="email")
-            role = st.segmented_control(
-                "Role", MANAGEABLE_ROLES, default=Role.DOCTOR, required=True, format_func=lambda choice: ROLE_LABELS[choice]
-            )
-            submitted = st.form_submit_button("Create account", type="primary", icon=":material/person_add:")
-        if submitted:
-            create_account(full_name, email, role)
+def add_account_dialog() -> None:
+    with st.form("add_staff", border=False):
+        full_name = st.text_input("Full name", max_chars=MAX_NAME)
+        email = st.text_input("Email (used to sign in)", max_chars=MAX_EMAIL, type="email")
+        role = st.segmented_control(
+            "Role", MANAGEABLE_ROLES, default=Role.DOCTOR, required=True, format_func=lambda choice: ROLE_LABELS[choice]
+        )
+        submitted = st.form_submit_button("Create account", type="primary", icon=":material/person_add:", width="stretch")
+    if submitted:
+        create_account(full_name, email, role)
+
+
+def add_account_button() -> None:
+    """The header button that opens the "Add a staff member" pop-up."""
+    if st.button("Add a staff member", icon=":material/person_add:", key="add-staff"):
+        st.dialog("Add a staff member")(add_account_dialog)()
+
+
+def refresh_everything() -> None:
+    forget(STAFF)
+    forget_prefix(AUDIT_PREFIX)
+
+
+def show_refresh_button() -> None:
+    """One Refresh, at the right end of the tab row, for both tabs."""
+    with st.container(key=TAB_ACTION_KEY, horizontal=True):
+        st.button("Refresh", icon=":material/refresh:", on_click=refresh_everything, key="refresh-admin")
 
 
 def account_action(account_id: str, action: str, message: str) -> None:
@@ -114,16 +136,19 @@ def reset_password(account: dict[str, Any]) -> None:
         show_error(error)
         return
     refresh_staff()
-    st.session_state[PASSWORD_TO_SHOW] = (account["full_name"], reply["temporary_password"])
+    st.session_state[PASSWORD_TO_SHOW] = (account["full_name"], reply["temporary_password"], RESET_ACCOUNT)
     st.rerun()
 
 
 def show_waiting_password() -> None:
-    """Open the pop-up for a password made by a reset, and forget it at once."""
+    """Open the pop-up for a password made by a new account or a reset, and forget it at once."""
     waiting = st.session_state.pop(PASSWORD_TO_SHOW, None)
     if waiting:
-        full_name, temporary_password = waiting
-        intro = f"**{full_name}** has a new temporary password. Their current sign-ins have ended."
+        full_name, temporary_password, reason = waiting
+        if reason == NEW_ACCOUNT:
+            intro = f"The account for **{full_name}** is ready."
+        else:
+            intro = f"**{full_name}** has a new temporary password. Their current sign-ins have ended."
         show_password(full_name, temporary_password, intro)
 
 
@@ -178,15 +203,13 @@ def show_account_row(item: dict[str, Any]) -> None:
 
 
 def show_staff_tab() -> None:
-    show_add_account()
-    st.button("Refresh", icon=":material/refresh:", on_click=refresh_staff, key="refresh-staff")
     try:
         accounts = remembered(STAFF, load_staff)
     except ApiError as error:
         show_error(error)
         return
     if not accounts:
-        empty_state("No staff accounts yet. Add the first doctor or receptionist above.", ":material/group_add:")
+        empty_state("No staff accounts yet. Use \"Add a staff member\" at the top to add the first one.", ":material/group_add:")
         return
     for item in accounts:
         show_account_row(item)
@@ -300,17 +323,16 @@ def show_audit_tab(admin: dict[str, Any]) -> None:
     else:
         st.dataframe(audit_rows(page["items"]), hide_index=True, width="stretch")
         st.caption("The log only grows: entries can never be changed or deleted. It holds no medical details.")
-    newer_column, older_column, refresh_column, _ = st.columns([1, 1, 1, 3])
+    newer_column, older_column, _ = st.columns([1, 1, 4])
     if pages:
         newer_column.button("Newer", icon=":material/chevron_left:", on_click=go_newer, width="stretch")
     if page["next_before_id"] is not None:
         older_column.button("Older", icon=":material/chevron_right:", on_click=go_older, args=(page["next_before_id"],), width="stretch")
-    refresh_column.button("Refresh", icon=":material/refresh:", on_click=forget_prefix, args=(AUDIT_PREFIX,), width="stretch", key="refresh-audit")
 
 
-admin_user = open_staff_page(Role.ADMIN, "Admin")
-page_header("Admin", "Staff accounts and the audit log.")
+admin_user = open_staff_page(Role.ADMIN, "Admin", extra_action=add_account_button)
 show_waiting_password()
+show_refresh_button()
 staff_tab, audit_tab = st.tabs([":material/group: Staff accounts", ":material/history: Audit log"])
 with staff_tab:
     show_staff_tab()

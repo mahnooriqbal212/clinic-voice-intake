@@ -3,7 +3,7 @@
 import streamlit as st
 
 from ui.api import ApiError
-from ui.components import flash, page_header, show_error, staff_bar
+from ui.components import flash, page_header, show_error, staff_header
 from ui.session import change_password, current_user, sign_out
 
 MIN_PASSWORD_LENGTH = 12  # the backend's MIN_PASSWORD_LENGTH; the backend checks it again
@@ -53,8 +53,12 @@ def save_password(current: str, new: str, repeated: str) -> None:
     st.rerun()
 
 
+PAGE_TITLE = "Choose your own password"
+
 user = current_user()
 if user:
-    staff_bar(user, sign_out)
-page_header("Choose your own password", "For your safety, please replace the temporary password you were given.")
+    staff_header(user, PAGE_TITLE, sign_out)
+else:
+    page_header(PAGE_TITLE)
+st.write("For your safety, please replace the temporary password you were given.")
 show_form()

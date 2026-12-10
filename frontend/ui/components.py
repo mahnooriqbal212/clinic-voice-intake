@@ -101,11 +101,26 @@ def show_error(error: ApiError) -> None:
     st.error(friendly_message(error), icon=":material/error:")
 
 
-def staff_bar(user: dict, on_sign_out: Callable[[], None]) -> None:
-    """Who is signed in, and a Sign out button, at the top of every staff page."""
-    name_column, button_column = st.columns([4, 1], vertical_alignment="center")
-    name_column.caption(f"Signed in as **{user['full_name']}** · {label_for(ROLE_LABELS, user['role'])}")
-    button_column.button("Sign out", icon=":material/logout:", on_click=on_sign_out, width="stretch")
+def staff_header(
+    user: dict, title: str, on_sign_out: Callable[[], None], extra_action: Callable[[], None] | None = None
+) -> None:
+    """The top of every staff page: the page title with who is signed in under it, and on the right an optional
+    page action (for example "Add a staff member") next to the Sign out button."""
+    title_column, action_column = st.columns([3, 2], vertical_alignment="center")
+    with title_column:
+        st.title(title)
+        st.caption(f"Signed in as **{user['full_name']}** · {label_for(ROLE_LABELS, user['role'])}")
+    with action_column, st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+        if extra_action is not None:
+            extra_action()
+        st.button("Sign out", icon=":material/logout:", on_click=on_sign_out)
+
+
+def section_header(title: str, subtitle: str | None = None) -> None:
+    """A heading inside a page, one level below the page title."""
+    st.subheader(title)
+    if subtitle:
+        st.caption(subtitle)
 
 
 FLASH_KEY = "flash_message"
