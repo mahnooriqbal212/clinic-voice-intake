@@ -6,11 +6,14 @@ import pytest
 from psycopg import errors
 from sqlalchemy import text
 
-from app.db.ddl import DOCTOR_CHECK_NAME
+from sqlalchemy.orm.exc import StaleDataError
+
+from app.db.ddl import APPROVED_SUMMARY_LOCK_NAME, DOCTOR_CHECK_NAME
 from app.db.models import AppointmentStatus, IntakeStatus, SummaryStatus, UserRole
 from tests.db_rows import (
     VISIT_START,
     add_appointment,
+    add_approved_summary,
     add_intake,
     add_patient,
     add_summary,
@@ -242,6 +245,48 @@ async def test_summary_cannot_be_approved_without_a_doctor(db):
         db, lambda: db.execute(text("UPDATE summaries SET status = 'approved' WHERE id = :id"), {"id": summary.id})
     )
     assert "approval_has_doctor_and_time" in error.diag.constraint_name
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE summaries SET content = 'changed' WHERE id = :id",
+        "UPDATE summaries SET status = 'draft', approved_by_id = NULL, approved_at = NULL WHERE id = :id",
+        "DELETE FROM summaries WHERE id = :id",
+    ],
+)
+async def test_an_approved_summary_can_never_change_or_be_removed(db, statement):
+    summary = await add_approved_summary(db)
+    error = await refused(db, lambda: db.execute(text(statement), {"id": summary.id}))
+    assert isinstance(error, errors.CheckViolation)
+    assert error.diag.constraint_name == APPROVED_SUMMARY_LOCK_NAME
+
+
+async def test_a_draft_summary_can_still_be_removed(db):
+    _, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    result = await db.execute(text("DELETE FROM summaries WHERE id = :id"), {"id": summary.id})
+    assert result.rowcount == 1
+
+
+async def test_every_saved_change_raises_the_revision(db):
+    _, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    assert summary.revision == 1
+    summary.content = {**summary.content, "duration": "3 days"}
+    await db.flush()
+    assert summary.revision == 2
+
+
+async def test_a_save_from_an_old_copy_is_refused(db):
+    _, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    # Another window saves first: the stored revision moves on while this copy still holds revision 1
+    await db.execute(text("UPDATE summaries SET revision = revision + 1 WHERE id = :id"), {"id": summary.id})
+    summary.content = {**summary.content, "duration": "3 days"}
+    with pytest.raises(StaleDataError):
+        async with db.begin_nested():
+            await db.flush()
 
 
 # --- Audit log: rows are only ever added ---

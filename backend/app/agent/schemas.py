@@ -89,6 +89,7 @@ class MatchKind(StrEnum):
     EXACT = "exact"  # the name is in the known list
     CLOSE = "close"  # a near spelling or the same brand family: the doctor should confirm
     NOT_RECOGNISED = "not_recognised"  # kept exactly as said, no generic name
+    CONFIRMED = "confirmed"  # the doctor checked the generic name
 
 
 def drop_placeholder(value: Any) -> Any:
@@ -193,7 +194,7 @@ QUESTION_PLAN: tuple[str, ...] = (
 )
 
 
-def missing_fields(answers: IntakeAnswers, skipped: frozenset[str] = frozenset()) -> list[str]:
+def missing_fields(answers: BaseModel, skipped: frozenset[str] = frozenset()) -> list[str]:
     """Fields of the plan that are still empty, in asking order. Skipped fields were asked often enough."""
     return [field for field in QUESTION_PLAN if getattr(answers, field) is None and field not in skipped]
 

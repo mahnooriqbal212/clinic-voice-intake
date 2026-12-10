@@ -1,7 +1,7 @@
 """Appointment models for reception and doctors.
 
 Lists are read for a time range that must carry a time zone, so "today" is worked out by the app showing it.
-Both views show the intake status only, never the intake's content.
+Both views show the intake status and a yes/no "needs attention" flag only, never the intake's content.
 """
 
 import uuid
@@ -62,6 +62,7 @@ class AppointmentView(BaseModel):
     patient_id: uuid.UUID
     patient_name: str
     intake_status: IntakeStatus | None
+    needs_attention: bool  # True once the emergency check flagged an answer: please check on the patient
 
 
 class ReceptionAppointment(AppointmentView):

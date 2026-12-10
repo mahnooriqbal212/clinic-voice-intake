@@ -1,8 +1,8 @@
 """Appointments: booking, listing, opening and status changes.
 
 Rules are checked in Python first, so users get a clear message before the database refuses. Every query here
-reads the intake's status only (worked out in SQL, so an ended link shows as expired), never the intake itself,
-so its encrypted transcript is never loaded.
+reads the intake's status only (worked out in SQL, so an ended link shows as expired) and a yes/no "needs
+attention" flag, never the intake itself, so its encrypted transcript is never loaded.
 """
 
 import uuid
@@ -44,6 +44,8 @@ APPOINTMENT_VIEW_COLUMNS = (
     Patient.date_of_birth.label("patient_date_of_birth"),
     User.full_name.label("doctor_name"),
     IntakeSession.effective_status.label("intake_status"),
+    # Yes/no only: the emergency time itself (and any reason) never leaves the database
+    IntakeSession.emergency_detected_at.is_not(None).label("needs_attention"),
 )
 
 

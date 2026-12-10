@@ -43,7 +43,7 @@ FastAPI · Streamlit · LangGraph · Groq + OpenAI (LLMs) · OpenAI gpt-4o-trans
 |---|---|---|
 | Patient | Own intake session only | Consent, speak, answer questions |
 | Doctor | Own assigned patients and summaries | Review, edit, approve |
-| Receptionist | Schedules and intake status only | Manage appointments, send intake links |
+| Receptionist | Schedules, intake status and a yes/no "needs attention" flag only | Manage appointments, send intake links |
 | Admin | Staff list and audit log | Create/disable staff accounts |
 
 ## Security
@@ -365,6 +365,46 @@ Key choices and why they were made.
   your answer." Typing always works. Silence, or a model that returns its hint text on silence, gets the same
   message. The database connection is released before speech-to-text runs, as with the AI calls.
 
+### Doctor review and approval
+- **The doctor sees the summary first, and the patient's own words on request.** The summary reply has the overview,
+  the structured answers, the unanswered questions, the safety flags and the review state. The full conversation
+  is a second endpoint: each patient message shows whether it was spoken (so odd words may be mishearings) and
+  what the emergency check said. Why: replies stay small, the original words are one click away, and each
+  opening is audited separately. Rejected: everything in one reply (every open decrypts the whole transcript),
+  summary only (the doctor could not check what the patient really said).
+- **Another doctor's visit looks like no visit at all.** Every lookup starts from the appointment and filters on the
+  signed-in doctor, so another doctor's summary gives exactly the same 404 as a made-up id. Only for the doctor's
+  own visit is "the patient has not finished the intake yet" shown. A test removed the doctor filter and exactly
+  the five expected cases failed.
+- **The doctor edits the whole editable part in one save.** They may change the overview, every answer and each
+  medicine's generic name, and can mark a "close" medicine match as "confirmed" (honest: it says the doctor
+  checked it, not the computer). Facts written by code stay fixed: the safety flags, why the intake ended, the
+  language. The list of unanswered questions is worked out again by code, so a question the doctor filled in
+  drops off it. Rejected: sending only the changed fields (awkward for lists like medicines, more code).
+- **The doctor's words are kept exactly as typed.** The clean-up rules for AI replies throw away filler such as
+  "unknown" and cut long text short. That is right for a model, but would silently lose a doctor's words. Doctor
+  edits have their own checks: a value that is too long is refused with a message, never cut.
+- **Approved means locked, enforced by the database too.** After approval, edits and a second approval are refused
+  with a clear message. A Postgres trigger also refuses any change to, or deletion of, an approved summary, the
+  same way the AI's original draft is frozen. Even a bug or a manual query cannot change what a doctor signed.
+  Rejected: editable with re-approval (the signed version is lost), an "amend" history table (too much for now).
+- **Two windows cannot overwrite each other.** Each summary has a revision number. Every edit and approval sends the
+  revision the doctor was looking at; an older one gets "This summary was changed in another window. Please
+  reload." The database update itself runs as "update only if the revision is still the one I read", so even two
+  saves at the same instant cannot both win. Approval needs the revision too, so nobody approves a version they did
+  not see. Rejected: locking the row (stops simultaneous saves but still lets window 2 silently overwrite window 1).
+- **What the doctor changed, worked out on request.** A comparison endpoint shows the AI's original next to the
+  current version and lists the parts that differ (for example "overview, medicines"). Nothing extra is stored, so
+  it is always correct. It shows how much doctors correct the AI, which is useful for evaluation.
+- **Every look and every change is audited.** Opening a summary, the conversation or the comparison, each saved edit
+  and the approval are written to the audit log with who, what and when, never the medical text. A save that
+  changes nothing writes nothing.
+- **Reception gets a yes/no "needs attention" flag.** It is true once the emergency check flagged any answer, so the
+  receptionist in the waiting room, the fastest person who can act, knows to check on the patient. Only the yes/no
+  leaves the database: never the time, the reason or any words.
+- **No AI call in review.** Reading, editing, approving and comparing are plain code: zero tokens, and approval
+  works even when every AI provider is down.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
@@ -418,7 +458,8 @@ docker compose exec backend pytest
 ```
 Tests run against a real Postgres test database and a separate Redis database, never the development data.
 They include a whole-app access matrix: every endpoint × every role, plus "no medical fields" checks for reception
-and admin.
+and admin. Doctor review tests prove that one doctor never reaches another doctor's summary or conversation, that the
+AI's original stays untouched after edits, and that an approved summary is locked.
 
 Pinecone is replaced by a small in-memory fake in normal test runs. Two live tests against the real service run only
 when asked (they use their own namespace and delete it afterwards):

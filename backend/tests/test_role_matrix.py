@@ -13,6 +13,7 @@ The list comes from the app's OpenAPI description (the same list the /docs page 
 
 import re
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import httpx2
@@ -50,6 +51,12 @@ MEDICAL_FIELDS = frozenset(
         "ai_draft",
         "ai_model",
         "summary",
+        "overview",
+        "unanswered",
+        "flags",
+        "end_reason",
+        "medicines",
+        "changed_fields",
         "consent_given_at",
         "consent_version",
         "language",
@@ -216,6 +223,7 @@ async def test_real_reception_replies_never_show_intake_content(client, db):
     doctor, patient, appointment = await add_visit(db)
     intake: IntakeSession = await add_intake(db, appointment)
     intake.transcript = TRANSCRIPT
+    intake.emergency_detected_at = EMERGENCY_TIME
     await db.flush()
     await add_summary(db, intake)
     headers = token_for(receptionist)
@@ -235,7 +243,12 @@ async def test_real_reception_replies_never_show_intake_content(client, db):
         assert not any(f'"{field}"' in text for field in MEDICAL_FIELDS)
         assert TRANSCRIPT[0]["text"] not in text
         assert not any(str(value) in text for value in AI_DRAFT.values())
+        assert EMERGENCY_TIME.isoformat()[:16] not in text  # the flag is a yes/no, never the time
     assert replies[0].json()[0]["intake_status"] == "pending"
+    assert replies[0].json()[0]["needs_attention"] is True
+
+
+EMERGENCY_TIME = VISIT_START - timedelta(minutes=7)
 
 
 # --- 4. patient routes: only a working link opens them ---

@@ -2,6 +2,8 @@
 
 ai_draft keeps the AI's original version and never changes (a trigger refuses updates, see app/db/ddl.py).
 content is the version the doctor edits and approves. Comparing the two shows what the doctor changed.
+An approved summary never changes again (a second trigger refuses it). revision counts the saved versions, so
+an edit made from an old copy (another window) is refused instead of silently overwriting newer work.
 """
 
 import copy
@@ -53,6 +55,10 @@ class Summary(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     approved_at: Mapped[datetime | None]
+    # Raised by SQLAlchemy on every UPDATE, which runs as "... WHERE id = :id AND revision = :old"
+    revision: Mapped[int] = mapped_column(server_default="1")
+
+    __mapper_args__ = {"version_id_col": revision}
 
     @classmethod
     def from_ai_draft(cls, intake_session_id: uuid.UUID, draft: JSONValue, ai_model: str) -> Self:

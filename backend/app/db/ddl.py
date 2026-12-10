@@ -11,7 +11,7 @@ from sqlalchemy import DDL, Table, event
 from app.db.base import Base
 from app.db.models.appointment import Appointment
 from app.db.models.audit_log import AuditLog
-from app.db.models.summary import Summary
+from app.db.models.summary import Summary, SummaryStatus
 from app.db.models.user import UserRole
 
 # Lets a gist index compare plain values (doctor_id =) next to time ranges, for the overlap rule
@@ -61,6 +61,30 @@ CREATE TRIGGER summaries_keep_ai_draft
     FOR EACH ROW EXECUTE FUNCTION keep_ai_draft_unchanged()
 """
 
+# Name reported with the error, so the API can reply "This summary is already approved..."
+APPROVED_SUMMARY_LOCK_NAME = "summaries_approved_is_locked"
+
+KEEP_APPROVED_SUMMARY_FUNCTION = f"""
+CREATE OR REPLACE FUNCTION keep_approved_summary_unchanged() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status = '{SummaryStatus.APPROVED.value}' THEN
+        RAISE EXCEPTION 'an approved summary cannot be changed or removed'
+            USING ERRCODE = 'check_violation', CONSTRAINT = '{APPROVED_SUMMARY_LOCK_NAME}';
+    END IF;
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql
+"""
+
+KEEP_APPROVED_SUMMARY_TRIGGER = """
+CREATE TRIGGER summaries_lock_approved
+    BEFORE UPDATE OR DELETE ON summaries
+    FOR EACH ROW EXECUTE FUNCTION keep_approved_summary_unchanged()
+"""
+
 REFUSE_AUDIT_CHANGE_FUNCTION = """
 CREATE OR REPLACE FUNCTION refuse_audit_log_change() RETURNS trigger AS $$
 BEGIN
@@ -83,7 +107,12 @@ CREATE TRIGGER audit_logs_no_truncate
 
 TRIGGERS_BY_TABLE: dict[Table, list[str]] = {
     Appointment.__table__: [CHECK_APPOINTMENT_DOCTOR_FUNCTION, CHECK_APPOINTMENT_DOCTOR_TRIGGER],
-    Summary.__table__: [KEEP_AI_DRAFT_FUNCTION, KEEP_AI_DRAFT_TRIGGER],
+    Summary.__table__: [
+        KEEP_AI_DRAFT_FUNCTION,
+        KEEP_AI_DRAFT_TRIGGER,
+        KEEP_APPROVED_SUMMARY_FUNCTION,
+        KEEP_APPROVED_SUMMARY_TRIGGER,
+    ],
     AuditLog.__table__: [
         REFUSE_AUDIT_CHANGE_FUNCTION,
         REFUSE_AUDIT_UPDATE_DELETE_TRIGGER,

@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.db.base import Base
-from app.db.ddl import CHECK_APPOINTMENT_DOCTOR_FUNCTION
+from sqlalchemy.orm.exc import StaleDataError
+
+from app.db.ddl import TRIGGERS_BY_TABLE
 from app.db.errors import (
     DATABASE_UNAVAILABLE,
     KNOWN_RULE_ERRORS,
@@ -23,7 +25,17 @@ from app.db.models import UserRole
 from app.db.models.appointment import NO_OVERLAP_RULE
 from app.errors import BadRequestError, ConflictError, ServiceUnavailableError, register_error_handlers
 from app.services.appointments import CHOOSE_A_DOCTOR
-from tests.db_rows import VISIT_START, add_appointment, add_intake, add_patient, add_user, add_visit, database_error
+from app.services.summaries import CHANGED_ELSEWHERE_MESSAGE, SUMMARY_APPROVED_MESSAGE
+from tests.db_rows import (
+    VISIT_START,
+    add_appointment,
+    add_approved_summary,
+    add_intake,
+    add_patient,
+    add_user,
+    add_visit,
+    database_error,
+)
 
 LEAKED_DETAIL = "DETAIL: Key (doctor_id)=(4f1c-secret-id) conflicts with existing key"
 FAKE_SECRET = "FAKE-DB-PASSWORD"
@@ -96,14 +108,30 @@ async def test_a_database_that_cannot_be_reached_becomes_503():
     assert user_error.message == DATABASE_UNAVAILABLE
 
 
+@pytest.mark.anyio
+async def test_changing_an_approved_summary_becomes_a_clear_conflict(db):
+    summary = await add_approved_summary(db)
+    error = await database_error(
+        db, lambda: db.execute(text("UPDATE summaries SET content = 'x' WHERE id = :id"), {"id": summary.id})
+    )
+    translated = translate_database_error(error)
+    assert (translated.status_code, translated.message) == (409, SUMMARY_APPROVED_MESSAGE)
+
+
+def test_a_save_from_an_old_copy_becomes_a_clear_conflict():
+    translated = translate_database_error(StaleDataError("UPDATE matched 0 rows"))
+    assert (translated.status_code, translated.message) == (409, CHANGED_ELSEWHERE_MESSAGE)
+
+
 def test_no_free_connection_in_time_becomes_503():
     assert isinstance(translate_database_error(sa_exc.TimeoutError()), ServiceUnavailableError)
 
 
 def test_every_known_rule_name_exists_in_the_database_design():
     names = {constraint.name for table in Base.metadata.tables.values() for constraint in table.constraints}
+    trigger_sql = "".join(statement for statements in TRIGGERS_BY_TABLE.values() for statement in statements)
     for rule in KNOWN_RULE_ERRORS:
-        assert rule in names or f"CONSTRAINT = '{rule}'" in CHECK_APPOINTMENT_DOCTOR_FUNCTION, rule
+        assert rule in names or f"CONSTRAINT = '{rule}'" in trigger_sql, rule
 
 
 # --- The handler: correct replies, nothing leaked ---

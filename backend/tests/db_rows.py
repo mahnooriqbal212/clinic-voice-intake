@@ -14,8 +14,10 @@ from app.db.models import (
     AppointmentStatus,
     AuditLog,
     IntakeSession,
+    IntakeStatus,
     Patient,
     Summary,
+    SummaryStatus,
     User,
     UserRole,
 )
@@ -86,6 +88,22 @@ async def add_intake(
     return intake
 
 
+async def add_finished_intake(
+    db: AsyncSession, appointment: Appointment, transcript: list[dict], emergency_at: datetime | None = None
+) -> IntakeSession:
+    """An intake the patient consented to and completed, holding the given conversation."""
+    intake = await add_intake(db, appointment)
+    intake.status = IntakeStatus.COMPLETED
+    intake.consent_given_at = VISIT_START - timedelta(minutes=30)
+    intake.consent_version = "v1"
+    intake.language = "en"
+    intake.completed_at = VISIT_START - timedelta(minutes=5)
+    intake.transcript = transcript
+    intake.emergency_detected_at = emergency_at
+    await db.flush()
+    return intake
+
+
 async def add_patient_link(
     db: AsyncSession, expires_in: timedelta = LINK_LIFETIME, start: datetime = VISIT_START
 ) -> tuple[IntakeSession, str]:
@@ -97,9 +115,20 @@ async def add_patient_link(
     return await add_intake(db, appointment, token_hash=token_hash, expires_in=expires_in), token
 
 
-async def add_summary(db: AsyncSession, intake: IntakeSession) -> Summary:
-    summary = Summary.from_ai_draft(intake.id, AI_DRAFT, ai_model="test-model")
+async def add_summary(db: AsyncSession, intake: IntakeSession, draft: dict | None = None) -> Summary:
+    summary = Summary.from_ai_draft(intake.id, draft or AI_DRAFT, ai_model="test-model")
     db.add(summary)
+    await db.flush()
+    return summary
+
+
+async def add_approved_summary(db: AsyncSession) -> Summary:
+    """A visit whose summary its doctor has approved."""
+    doctor, _, appointment = await add_visit(db)
+    summary = await add_summary(db, await add_intake(db, appointment))
+    summary.status = SummaryStatus.APPROVED
+    summary.approved_by_id = doctor.id
+    summary.approved_at = VISIT_START
     await db.flush()
     return summary
 

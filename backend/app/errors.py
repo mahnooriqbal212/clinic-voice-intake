@@ -98,6 +98,20 @@ class NotFoundError(AppError):
     message = "We could not find what you asked for."
 
 
+class SummaryNotReadyError(NotFoundError):
+    """The visit is the doctor's own, but its intake has not finished, so there is no summary yet."""
+
+    code = "summary_not_ready"
+    message = "The patient has not finished the intake yet."
+
+
+class ConversationNotFoundError(NotFoundError):
+    """The visit is the doctor's own, but there is no conversation to show (not started, or withdrawn)."""
+
+    code = "conversation_not_found"
+    message = "There is no conversation to show for this visit yet."
+
+
 class ConflictError(AppError):
     """The request clashes with existing data, for example an email that is already used."""
 

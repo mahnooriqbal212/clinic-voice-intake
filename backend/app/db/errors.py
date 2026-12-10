@@ -11,8 +11,9 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import exc as sa_exc
+from sqlalchemy.orm.exc import StaleDataError
 
-from app.db.ddl import DOCTOR_CHECK_NAME
+from app.db.ddl import APPROVED_SUMMARY_LOCK_NAME, DOCTOR_CHECK_NAME
 from app.db.models.appointment import NO_OVERLAP_RULE
 from app.errors import (
     AppError,
@@ -25,6 +26,7 @@ from app.errors import (
     new_reference,
 )
 from app.services.appointments import CHOOSE_A_DOCTOR
+from app.services.summaries import CHANGED_ELSEWHERE_MESSAGE, SUMMARY_APPROVED_MESSAGE
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +43,7 @@ KNOWN_RULE_ERRORS: dict[str, tuple[type[AppError], str]] = {
         ConflictError,
         "A link was just made for this visit by someone else. Please refresh and try again.",
     ),
+    APPROVED_SUMMARY_LOCK_NAME: (ConflictError, SUMMARY_APPROVED_MESSAGE),
 }
 
 # Connection lost or refused, statement timeout, deadlock, or no free connection in the pool in time
@@ -67,6 +70,8 @@ def translate_database_error(error: sa_exc.SQLAlchemyError) -> AppError | None:
     """Return the error the user should see, or None when it is not a known, expected case."""
     if isinstance(error, UNAVAILABLE_ERRORS):
         return ServiceUnavailableError(DATABASE_UNAVAILABLE)
+    if isinstance(error, StaleDataError):  # the row's revision changed between reading and saving
+        return ConflictError(CHANGED_ELSEWHERE_MESSAGE)
     known = KNOWN_RULE_ERRORS.get(constraint_name(error) or "")
     if known is None:
         return None
