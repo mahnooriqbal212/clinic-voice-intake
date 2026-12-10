@@ -1,0 +1,318 @@
+"""The admin page: doctor and receptionist accounts, and the audit log. Admin never sees medical details.
+
+A temporary password is shown once, in a pop-up with a copy button, and is never kept by this page. The audit log
+is read newest first, a page at a time ("Older" goes further back by the last entry's number).
+"""
+
+from datetime import date
+from typing import Any
+
+import streamlit as st
+
+from ui.api import ApiError
+from ui.components import Badge, empty_state, flash, page_header, show_badge, show_error
+from ui.dates import day_bounds, show_moment, today
+from ui.errors import wait_text
+from ui.labels import (
+    ACTOR_LABELS,
+    AUDIT_ACTION_LABELS,
+    ROLE_LABELS,
+    TARGET_LABELS,
+    Role,
+    label_for,
+)
+from ui.memory import forget, forget_prefix, remembered
+from ui.session import staff_call
+from ui.staff_page import open_staff_page
+
+STAFF = "admin:staff"
+AUDIT_PREFIX = "admin:audit:"
+AUDIT_FILTERS = "admin:audit_filters"
+AUDIT_PAGES = "admin:audit_pages"  # the before_id of each page opened so far ("Newer" goes back through them)
+PASSWORD_TO_SHOW = "admin:password_to_show"
+MAX_NAME = 120
+MAX_EMAIL = 254
+AUDIT_PAGE_SIZE = 50
+SHORT_ID_LENGTH = 8
+MANAGEABLE_ROLES = (Role.DOCTOR, Role.RECEPTIONIST)
+
+ACTIVE_BADGE = Badge("Active", "green", ":material/check_circle:")
+DISABLED_BADGE = Badge("Disabled", "gray", ":material/block:")
+FIRST_SIGN_IN_BADGE = Badge("Waiting for first sign-in", "blue", ":material/key:")
+
+
+# --- staff accounts ---
+
+
+def load_staff() -> list[dict[str, Any]]:
+    return staff_call("GET", "/admin/staff")
+
+
+def refresh_staff() -> None:
+    forget(STAFF)
+
+
+def password_dialog(full_name: str, temporary_password: str, intro: str) -> None:
+    """Show a temporary password once. It is not kept anywhere after this pop-up closes."""
+    st.write(intro)
+    st.code(temporary_password, language=None)
+    st.caption(f"Give it to {full_name} in person or by a private message. At first sign-in they choose their own password.")
+    st.warning("This password is shown only once. If it is lost, reset the password again.", icon=":material/visibility_off:")
+    if st.button("Done", type="primary", width="stretch"):
+        st.rerun()
+
+
+def show_password(full_name: str, temporary_password: str, intro: str) -> None:
+    st.dialog("Temporary password", dismissible=False)(password_dialog)(full_name, temporary_password, intro)
+
+
+def create_account(full_name: str, email: str, role: Role) -> None:
+    if not full_name.strip() or not email.strip():
+        st.warning("Please fill in the name and email.")
+        return
+    try:
+        reply = staff_call("POST", "/admin/staff", json={"full_name": full_name, "email": email, "role": role})
+    except ApiError as error:
+        show_error(error)
+        return
+    refresh_staff()
+    account = reply["account"]
+    show_password(account["full_name"], reply["temporary_password"], f"The account for **{account['full_name']}** is ready.")
+
+
+def show_add_account() -> None:
+    with st.expander("Add a staff member", icon=":material/person_add:"):
+        with st.form("add_staff"):
+            full_name = st.text_input("Full name", max_chars=MAX_NAME)
+            email = st.text_input("Email (used to sign in)", max_chars=MAX_EMAIL, type="email")
+            role = st.segmented_control(
+                "Role", MANAGEABLE_ROLES, default=Role.DOCTOR, required=True, format_func=lambda choice: ROLE_LABELS[choice]
+            )
+            submitted = st.form_submit_button("Create account", type="primary", icon=":material/person_add:")
+        if submitted:
+            create_account(full_name, email, role)
+
+
+def account_action(account_id: str, action: str, message: str) -> None:
+    """Disable, enable or unlock an account."""
+    try:
+        staff_call("POST", f"/admin/staff/{account_id}/{action}")
+    except ApiError as error:
+        show_error(error)
+        return
+    refresh_staff()
+    flash(message)
+    st.rerun()
+
+
+def reset_password(account: dict[str, Any]) -> None:
+    """Reset from the confirmation pop-up, close it, and show the password in its own pop-up on the next run
+    (a pop-up cannot open inside another one). The password waits in the tab session for that one run only."""
+    try:
+        reply = staff_call("POST", f"/admin/staff/{account['id']}/reset-password")
+    except ApiError as error:
+        show_error(error)
+        return
+    refresh_staff()
+    st.session_state[PASSWORD_TO_SHOW] = (account["full_name"], reply["temporary_password"])
+    st.rerun()
+
+
+def show_waiting_password() -> None:
+    """Open the pop-up for a password made by a reset, and forget it at once."""
+    waiting = st.session_state.pop(PASSWORD_TO_SHOW, None)
+    if waiting:
+        full_name, temporary_password = waiting
+        intro = f"**{full_name}** has a new temporary password. Their current sign-ins have ended."
+        show_password(full_name, temporary_password, intro)
+
+
+def confirm_dialog(account: dict[str, Any], kind: str) -> None:
+    """Ask before disabling an account or resetting its password."""
+    name = account["full_name"]
+    if kind == "disable":
+        st.write(f"Disable **{name}**? They are signed out at once and cannot sign in until you enable the account again.")
+        label = "Yes, disable"
+    else:
+        st.write(f"Give **{name}** a new temporary password? Their current sign-ins end at once.")
+        label = "Yes, reset"
+    yes_column, no_column = st.columns(2)
+    if yes_column.button(label, type="primary", width="stretch", key=f"confirm-{kind}"):
+        if kind == "disable":
+            account_action(account["id"], "disable", f"{name} was disabled.")
+        else:
+            reset_password(account)
+    if no_column.button("Cancel", width="stretch", key=f"cancel-{kind}"):
+        st.rerun()
+
+
+def show_account_actions(item: dict[str, Any]) -> None:
+    account = item["account"]
+    account_id = account["id"]
+    with st.popover("Actions", icon=":material/more_horiz:", width="stretch"):
+        if account["is_active"]:
+            if st.button("Disable account", key=f"disable-{account_id}", icon=":material/block:", width="stretch"):
+                st.dialog("Disable this account?")(confirm_dialog)(account, "disable")
+        elif st.button("Enable account", key=f"enable-{account_id}", icon=":material/check_circle:", width="stretch"):
+            account_action(account_id, "enable", f"{account['full_name']} can sign in again.")
+        if st.button("Reset password", key=f"reset-{account_id}", icon=":material/key:", width="stretch"):
+            st.dialog("Reset the password?")(confirm_dialog)(account, "reset")
+        if item["locked_seconds"] > 0 and st.button("Unlock sign-in", key=f"unlock-{account_id}", icon=":material/lock_open:", width="stretch"):
+            account_action(account_id, "unlock", f"{account['full_name']} can try to sign in again now.")
+
+
+def show_account_row(item: dict[str, Any]) -> None:
+    account = item["account"]
+    with st.container(border=True):
+        name_column, badge_column, action_column = st.columns([3, 4, 1.4], vertical_alignment="center")
+        name_column.markdown(f"**{account['full_name']}**  \n{account['email']}")
+        with badge_column, st.container(horizontal=True):
+            show_badge(Badge(label_for(ROLE_LABELS, account["role"]), "violet", ":material/badge:"))
+            show_badge(ACTIVE_BADGE if account["is_active"] else DISABLED_BADGE)
+            if account["must_change_password"]:
+                show_badge(FIRST_SIGN_IN_BADGE)
+            if item["locked_seconds"] > 0:
+                show_badge(Badge(f"Sign-in locked for {wait_text(item['locked_seconds'])}", "orange", ":material/lock:"))
+        with action_column:
+            show_account_actions(item)
+
+
+def show_staff_tab() -> None:
+    show_add_account()
+    st.button("Refresh", icon=":material/refresh:", on_click=refresh_staff, key="refresh-staff")
+    try:
+        accounts = remembered(STAFF, load_staff)
+    except ApiError as error:
+        show_error(error)
+        return
+    if not accounts:
+        empty_state("No staff accounts yet. Add the first doctor or receptionist above.", ":material/group_add:")
+        return
+    for item in accounts:
+        show_account_row(item)
+
+
+# --- audit log ---
+
+
+def staff_choices(admin: dict[str, Any]) -> dict[str, str]:
+    """People to filter the log by: me, then every doctor and receptionist."""
+    choices = {admin["id"]: f"{admin['full_name']} (me)"}
+    try:
+        for item in remembered(STAFF, load_staff):
+            choices[item["account"]["id"]] = item["account"]["full_name"]
+    except ApiError:
+        pass  # the person filter is optional; the staff tab shows the error
+    return choices
+
+
+def apply_filters(filters: dict[str, Any]) -> None:
+    st.session_state[AUDIT_FILTERS] = filters
+    st.session_state[AUDIT_PAGES] = []
+    forget_prefix(AUDIT_PREFIX)
+
+
+def show_audit_filters(admin: dict[str, Any]) -> None:
+    people = staff_choices(admin)
+    with st.form("audit_filters"):
+        action_column, person_column, target_column = st.columns(3)
+        action = action_column.selectbox(
+            "What happened", [None, *AUDIT_ACTION_LABELS], format_func=lambda choice: "Anything" if choice is None else AUDIT_ACTION_LABELS[choice]
+        )
+        user_id = person_column.selectbox(
+            "Who", [None, *people], format_func=lambda choice: "Anyone" if choice is None else people[choice]
+        )
+        target_type = target_column.selectbox(
+            "About", [None, *TARGET_LABELS], format_func=lambda choice: "Anything" if choice is None else TARGET_LABELS[choice]
+        )
+        from_column, to_column = st.columns(2)
+        since = from_column.date_input("From", value=None, max_value=today(), format="DD/MM/YYYY")
+        until = to_column.date_input("To (including this day)", value=None, max_value=today(), format="DD/MM/YYYY")
+        submitted = st.form_submit_button("Show entries", type="primary", icon=":material/filter_list:")
+    if submitted:
+        if since and until and since > until:
+            st.warning("\"From\" must be on or before \"To\".")
+            return
+        apply_filters({"action": action, "user_id": user_id, "target_type": target_type, "since": since, "until": until})
+        st.rerun()
+
+
+def audit_params(filters: dict[str, Any], before_id: int | None) -> dict[str, Any]:
+    since: date | None = filters.get("since")
+    until: date | None = filters.get("until")
+    return {
+        "action": filters.get("action"),
+        "user_id": filters.get("user_id"),
+        "target_type": filters.get("target_type"),
+        "since": day_bounds(since)[0] if since else None,
+        "until": day_bounds(until)[1] if until else None,
+        "before_id": before_id,
+        "limit": AUDIT_PAGE_SIZE,
+    }
+
+
+def load_audit_page(filters: dict[str, Any], before_id: int | None) -> dict[str, Any]:
+    return staff_call("GET", "/admin/audit-log", params=audit_params(filters, before_id))
+
+
+def who(entry: dict[str, Any]) -> str:
+    if entry.get("user_full_name"):
+        return f"{entry['user_full_name']} ({entry.get('user_email')})"
+    return label_for(ACTOR_LABELS, entry["actor_role"])
+
+
+def audit_rows(entries: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [
+        {
+            "When": show_moment(entry["created_at"]),
+            "What happened": label_for(AUDIT_ACTION_LABELS, entry["action"]),
+            "Who": who(entry),
+            "As": label_for(ACTOR_LABELS, entry["actor_role"]),
+            "About": label_for(TARGET_LABELS, entry.get("target_type")) if entry.get("target_type") else "",
+            "Record": (entry.get("target_id") or "")[:SHORT_ID_LENGTH],
+        }
+        for entry in entries
+    ]
+
+
+def go_older(before_id: int) -> None:
+    st.session_state.setdefault(AUDIT_PAGES, []).append(before_id)
+
+
+def go_newer() -> None:
+    pages = st.session_state.get(AUDIT_PAGES, [])
+    if pages:
+        pages.pop()
+
+
+def show_audit_tab(admin: dict[str, Any]) -> None:
+    show_audit_filters(admin)
+    filters = st.session_state.get(AUDIT_FILTERS, {})
+    pages = st.session_state.setdefault(AUDIT_PAGES, [])
+    before_id = pages[-1] if pages else None
+    try:
+        page = remembered(f"{AUDIT_PREFIX}{before_id}", lambda: load_audit_page(filters, before_id))
+    except ApiError as error:
+        show_error(error)
+        return
+    if not page["items"]:
+        empty_state("No entries match these filters.", ":material/manage_search:")
+    else:
+        st.dataframe(audit_rows(page["items"]), hide_index=True, width="stretch")
+        st.caption("The log only grows: entries can never be changed or deleted. It holds no medical details.")
+    newer_column, older_column, refresh_column, _ = st.columns([1, 1, 1, 3])
+    if pages:
+        newer_column.button("Newer", icon=":material/chevron_left:", on_click=go_newer, width="stretch")
+    if page["next_before_id"] is not None:
+        older_column.button("Older", icon=":material/chevron_right:", on_click=go_older, args=(page["next_before_id"],), width="stretch")
+    refresh_column.button("Refresh", icon=":material/refresh:", on_click=forget_prefix, args=(AUDIT_PREFIX,), width="stretch", key="refresh-audit")
+
+
+admin_user = open_staff_page(Role.ADMIN, "Admin")
+page_header("Admin", "Staff accounts and the audit log.")
+show_waiting_password()
+staff_tab, audit_tab = st.tabs([":material/group: Staff accounts", ":material/history: Audit log"])
+with staff_tab:
+    show_staff_tab()
+with audit_tab:
+    show_audit_tab(admin_user)

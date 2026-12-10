@@ -405,6 +405,73 @@ Key choices and why they were made.
 - **No AI call in review.** Reading, editing, approving and comparing are plain code: zero tokens, and approval
   works even when every AI provider is down.
 
+### The Streamlit app (the screens)
+- **One app, one page per role.** `Home.py` decides which pages a browser tab may show (`st.navigation`): the front
+  page with one staff sign-in, then the signed-in person's own page (Doctor dashboard, Reception or Admin), or the
+  "choose your own password" screen while their password is temporary. The patient page is always reachable at
+  `/patient_intake`, the address in the link, but never listed in a menu. Streamlit only shows or hides pages;
+  every access rule stays in the backend. Rejected: the classic `pages/` folder menu (every page listed for everyone).
+- **Page addresses differ from file names, on purpose.** Found by a test: Streamlit also has an older mode that turns
+  each file in a `pages/` folder into a page of its own. When a page's address equalled its file name, a rerun could
+  start that file directly, skipping the page choice (after sign-in the tab stayed on the front page). Every page now
+  has its own address (the patient page file is `pages/patient.py`, its address still `/patient_intake`).
+- **Tokens stay on the server.** The staff token and the patient's link token live in Streamlit's per-tab memory
+  (`st.session_state`) on the Streamlit server, never in the browser. The patient's token is removed from the address
+  bar the moment the page opens. Cost: reloading the page starts a new tab session, so staff sign in again and a
+  patient opens their link again (it keeps working until it expires or the intake ends; the conversation comes back).
+  Rejected: cookies or browser storage (the token would sit in the browser).
+- **Staff stay signed in while they work, and are signed out when they stop.** Shortly before the 30-minute token
+  ends, the next click swaps it for a fresh one. After 30 minutes without any click the token simply expires, and the
+  next click shows "Your session ended. Please sign in again." Rejected: a background timer that renews every few
+  minutes (a forgotten reception computer would stay signed in all day).
+- **One small client for every backend call (`requests`, already installed with Streamlit).** It adds the right
+  credential (a Bearer token for staff, the `X-Intake-Token` header for patients), waits a limited time (longer for an
+  answer and for a recording), tries again once only when the connection itself failed (the request never arrived,
+  so repeating it is safe), never follows redirects (a credential can never travel to another address) and accepts no
+  cookies (the connection pool is shared by all visitors). Every failure becomes one calm sentence: the backend's own
+  message, a list of "field: problem" lines for a form, or "try again in about 2 minutes". Rejected: httpx (a new
+  package, and its async side is not needed in Streamlit).
+- **Nothing is fetched twice by accident.** Streamlit runs the whole page again on every click. Opening a summary is
+  audited, so a naive page would write "opened" to the audit log on every click. Replies are kept per tab and fetched
+  again only after a real change. Rejected: Streamlit's `st.cache_data` (its cache is shared by every visitor, so one
+  doctor's patient data could appear in another session).
+- **A patient's answer is sent exactly once.** The answer is put aside, the page redraws with the input switched off,
+  sends it, and keeps the reply; a rerun sends nothing (tested). The backend's one-message-at-a-time lock is the
+  safety net. If a reply is slow, the page says so and offers "Check for a reply" instead of sending again.
+- **Patient screens speak the patient's language.** Buttons, help and error sentences exist in English, Urdu (right to
+  left) and Roman Urdu; a test checks every sentence exists in all three. The assistant's own messages and the consent
+  text come from the backend.
+- **A clear help box for possible emergencies.** When an answer may describe an emergency (or the check could not
+  run), a red box says "If this feels urgent, call emergency services now" with a large call button for the
+  number in the `EMERGENCY_NUMBER` setting (default 1122). The assistant's own fixed safety message appears in the
+  chat above it.
+- **Voice: record, check, then send.** The recording becomes text in an editable box; only Send passes it on (marked
+  as spoken). The same recording is never transcribed twice. The microphone needs HTTPS, so phones are tested on the
+  deployed app.
+- **One-time secrets are shown once and never kept.** A new patient link and a temporary password appear in a pop-up
+  with a copy button and are not stored by the app (tested). Losing one means making a new one.
+- **The doctor's edit form keeps meaning.** Lists are "one item per line". An emptied list box means "none reported"
+  when the summary already had a list (so a patient's "no allergies" survives) and "not given" otherwise. Close
+  medicine matches get a one-click "Confirm" button; every save and the approval send the revision number, and "changed
+  in another window" offers a Reload button.
+- **Calm design in one place.** Colours live only in `.streamlit/config.toml`: a light and a dark palette from the same
+  indigo/lavender family (light is the default, better on phones in bright rooms). Text and button colours were
+  chosen by contrast ratio (at least 4.5 : 1 for text). One small CSS helper adds larger buttons, a soft fade and
+  right-to-left Urdu, with no colours of its own, and switches movement off for people who ask their device for
+  less motion. Red, orange and green stay for alerts only, so they stand out.
+- **Cards that line up and stand out.** Cards side by side are all as tall as the tallest one (Streamlit's
+  `height="stretch"`); on a phone they stack and fit their content. A card's surface mixes 7% of the text colour into
+  the page, so it is a little lighter than a dark page and a little darker than a light one, still from the one
+  palette file. The front page's patient card explains "How it works" in three steps. Rejected: a fixed card height
+  (scrollbars on phones and with larger Urdu text), a hard-coded card colour (a second place to change colours).
+- **No AI calls from screens.** Only a patient's Send, Finish and a recording reach a model. Doctor, reception and admin
+  screens use zero tokens.
+- **Frontend tests with a fake backend.** Streamlit's `AppTest` runs the real pages in pytest while a fake replaces
+  the network call, so the whole client (headers, error reading, renewal) runs for real. Tested: sign-in and role
+  pages, renewal, session end, password change, the doctor's summary (fetched once), confirm and "changed elsewhere",
+  reception's one-time link, admin's one-time password, and the patient's link, consent, Urdu text, single send,
+  help box, voice and endings. Rejected: manual checks only (nothing would prove the help box appears).
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
@@ -441,6 +508,13 @@ docker compose exec backend python -m app.search_guidelines "fever questions"   
 ```
 Running the ingest again is safe: only new or edited sections are sent, removed sections are deleted.
 
+Using the app (http://localhost:8501):
+1. Sign in as admin and add a doctor and a receptionist (each gets a one-time temporary password).
+2. Sign in as the receptionist (choose your own password first), add a patient, book a visit, and make the patient
+   link from the visit's **Actions** menu.
+3. Open the link in a private window: choose a language, accept, and answer by typing or speaking.
+4. Sign in as the doctor: open the visit, read, edit and approve the summary.
+
 ## Database migrations
 Table changes are versioned with Alembic (`backend/alembic/`). Each migration has an `upgrade` and a `downgrade`.
 ```bash
@@ -455,8 +529,11 @@ version starts. If a migration fails, the deploy stops and the running version i
 ## Tests
 ```bash
 docker compose exec backend pytest
+docker compose exec frontend pytest
 ```
-Tests run against a real Postgres test database and a separate Redis database, never the development data.
+The frontend tests run the real Streamlit pages with `AppTest` against a fake backend (no network, no keys).
+
+Backend tests run against a real Postgres test database and a separate Redis database, never the development data.
 They include a whole-app access matrix: every endpoint × every role, plus "no medical fields" checks for reception
 and admin. Doctor review tests prove that one doctor never reaches another doctor's summary or conversation, that the
 AI's original stays untouched after edits, and that an approved summary is locked.

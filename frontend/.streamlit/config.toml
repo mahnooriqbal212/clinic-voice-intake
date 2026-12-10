@@ -6,6 +6,36 @@ maxUploadSize = 10
 [browser]
 gatherUsageStats = false
 
-# Colors: add your light and dark palette here later
-# [theme]
-# primaryColor = "#..."
+[client]
+# Navigation is built by the app (st.navigation), never from the pages folder
+showSidebarNavigation = false
+toolbarMode = "minimal"
+
+# --- Clinic palette: change colours here only ---
+# Light and dark share the same indigo/lavender family, so both themes feel like the same clinic.
+# Reds, oranges and greens (emergency, warnings, success) stay Streamlit's own, so alerts stand out.
+[theme]
+base = "light"          # light is the default; people can switch to dark in the app menu
+baseRadius = "medium"
+buttonRadius = "large"
+showWidgetBorder = true
+
+[theme.light]
+backgroundColor = "#FBFBFB"            # page
+secondaryBackgroundColor = "#E8F9FF"   # cards, sidebar, input boxes
+borderColor = "#C4D9FF"                # borders and dividers
+primaryColor = "#535C91"               # main buttons, links, focus outline (white text on it: 6.4 : 1)
+linkColor = "#535C91"
+textColor = "#1B1A55"                  # text (15.3 : 1 on the page)
+violetBackgroundColor = "#C5BAFF"      # soft highlights (chips)
+violetTextColor = "#1B1A55"
+
+[theme.dark]
+backgroundColor = "#070F2B"
+secondaryBackgroundColor = "#1B1A55"
+borderColor = "#535C91"
+primaryColor = "#9290C3"               # 6.3 : 1 on the page
+linkColor = "#9290C3"
+textColor = "#E6E6F0"                  # 15.2 : 1 on the page
+violetBackgroundColor = "#535C91"
+violetTextColor = "#E6E6F0"

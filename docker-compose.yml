@@ -51,9 +51,15 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        INSTALL_DEV: "true"   # local only: include test tools
     environment:
       BACKEND_URL: http://backend:8000
+      # Optional; the defaults are used when .env does not set them
+      EMERGENCY_NUMBER: ${EMERGENCY_NUMBER:-1122}
+      FALLBACK_TIMEZONE: ${FALLBACK_TIMEZONE:-Asia/Karachi}
     volumes:
       - ./frontend:/app
     ports:

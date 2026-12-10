@@ -6,10 +6,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Run as a normal user, not root (safer)
 RUN useradd --create-home --uid 1000 appuser
 
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+# Test tools are installed only when INSTALL_DEV=true (local development), never in production
+ARG INSTALL_DEV=false
+
+# Install packages first so Docker can cache this slow step
+COPY requirements.txt requirements-dev.txt ./
+RUN if [ "$INSTALL_DEV" = "true" ]; then pip install -r requirements-dev.txt; \
+    else pip install -r requirements.txt; fi
 
 COPY --chown=appuser:appuser . .
 USER appuser
