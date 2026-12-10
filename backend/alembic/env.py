@@ -43,6 +43,7 @@ def run_migrations_offline() -> None:
         render_item=render_item,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -50,7 +51,14 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     """Run the migrations on an open connection, all inside one transaction."""
-    context.configure(connection=connection, target_metadata=target_metadata, render_item=render_item)
+    # One transaction per migration: a new enum value (ALTER TYPE ... ADD VALUE) is committed before a later
+    # migration uses it. Postgres refuses to use a value added in the same, still open, transaction.
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        render_item=render_item,
+        transaction_per_migration=True,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

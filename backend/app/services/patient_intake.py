@@ -63,7 +63,8 @@ async def give_consent(db: AsyncSession, intake: IntakeSession, request: Consent
 
 
 async def withdraw_consent(db: AsyncSession, intake: IntakeSession) -> None:
-    """Close the intake for good and remove the patient's answers. The link stops working. The caller commits.
+    """Close the intake for good and remove the patient's answers and the assistant's notes. The link stops
+    working. The caller commits.
 
     The consent time stays: the database requires it for a withdrawn intake, and it shows consent was once given.
     """
@@ -72,4 +73,5 @@ async def withdraw_consent(db: AsyncSession, intake: IntakeSession) -> None:
         return
     intake.status = IntakeStatus.WITHDRAWN
     intake.transcript = None
+    intake.agent_state = None
     audit_patient_action(db, AuditAction.CONSENT_WITHDRAWN, intake)

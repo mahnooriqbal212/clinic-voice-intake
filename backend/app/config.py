@@ -10,6 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER = "change-me"  # the dummy value used in .env.example
 MIN_JWT_SECRET_LENGTH = 32  # shorter secrets are easier to guess
+LLM_PROVIDERS = frozenset({"groq", "openai"})  # companies whose language models the app can call
 
 
 class AppEnv(StrEnum):
@@ -75,6 +76,18 @@ class Settings(BaseSettings):
     retrieval_min_score: Annotated[float, Field(ge=0, le=1)] = 0.83  # e5 scores: on-topic about 0.86+, unrelated about 0.79-
     retrieval_cache_hours: PositiveInt = 24  # how long a search result is reused from Redis
 
+    # Language models, one per job, written "<provider>:<model>" (provider: groq or openai)
+    llm_emergency_model: str = "groq:openai/gpt-oss-20b"  # small and fast: runs on every patient answer
+    llm_extraction_model: str = "groq:openai/gpt-oss-20b"
+    llm_question_model: str = "groq:openai/gpt-oss-120b"  # larger: writes what the patient reads, in Urdu too
+    llm_summary_model: str = "openai:gpt-5.4-mini"  # strongest: runs once per intake
+    llm_timeout_seconds: PositiveInt = 8  # longest wait for one model reply before giving up
+    llm_summary_timeout_seconds: PositiveInt = 25  # the summary is longer, so it may take longer
+
+    # Intake conversation limits (each patient message costs model calls)
+    intake_max_patient_turns: PositiveInt = 20  # the intake ends after this many patient messages
+    patient_max_messages: PositiveInt = 30  # messages allowed for one intake per patient window
+
     # LangSmith tracing (off by default; traces must never contain personal details)
     langsmith_tracing: bool = False
     langsmith_api_key: SecretStr | None = None
@@ -85,6 +98,15 @@ class Settings(BaseSettings):
     def remove_trailing_slash(cls, origin: str) -> str:
         """Browsers send the origin without a trailing slash, so store it the same way."""
         return origin.rstrip("/")
+
+    @field_validator("llm_emergency_model", "llm_extraction_model", "llm_question_model", "llm_summary_model")
+    @classmethod
+    def check_model_choice(cls, choice: str) -> str:
+        """Refuse a model setting without a known provider, so a typo stops the app at startup."""
+        provider, separator, model = choice.partition(":")
+        if not separator or provider not in LLM_PROVIDERS or not model.strip():
+            raise ValueError(f"must look like '<provider>:<model>' with provider one of {sorted(LLM_PROVIDERS)}")
+        return choice
 
     @field_validator("encryption_key")
     @classmethod

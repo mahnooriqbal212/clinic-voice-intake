@@ -157,6 +157,32 @@ async def test_withdrawn_needs_consent(db):
     assert "consent_before_start" in error.diag.constraint_name
 
 
+CONSENTED_AND_WITHDRAWN = (
+    "UPDATE intake_sessions SET consent_given_at = now(), consent_version = 'v1', status = 'withdrawn'"
+)
+
+
+@pytest.mark.parametrize("column", ["transcript", "agent_state"])
+async def test_a_withdrawn_intake_cannot_keep_answers(db, column):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    statement = text(f"{CONSENTED_AND_WITHDRAWN}, {column} = 'still-here' WHERE id = :id")
+    error = await refused(db, lambda: db.execute(statement, {"id": intake.id}))
+    assert "withdrawn_has_no_answers" in error.diag.constraint_name
+
+
+async def test_an_open_intake_may_hold_answers_and_an_emergency_time(db):
+    _, _, appointment = await add_visit(db)
+    intake = await add_intake(db, appointment)
+    intake.agent_state = {"answers": {"chief_complaint": "sar dard"}}
+    intake.emergency_detected_at = VISIT_START
+    await db.flush()
+    await db.refresh(intake)
+    assert intake.agent_state == {"answers": {"chief_complaint": "sar dard"}}
+    stored = await db.scalar(text("SELECT agent_state FROM intake_sessions WHERE id = :id"), {"id": intake.id})
+    assert "sar dard" not in stored  # encrypted in the database
+
+
 async def test_a_raw_token_can_never_be_stored(db):
     _, _, appointment = await add_visit(db)
     intake = await add_intake(db, appointment)

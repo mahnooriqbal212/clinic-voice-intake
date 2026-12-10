@@ -14,6 +14,7 @@ APPROVED_ENCRYPTED_COLUMNS = {
     "patients.phone",
     "patients.date_of_birth",
     "intake_sessions.transcript",
+    "intake_sessions.agent_state",
     "summaries.ai_draft",
     "summaries.content",
 }
@@ -52,6 +53,10 @@ def test_consent_version_is_saved_with_consent_and_language_is_checked():
         "ck_intake_sessions_language_is_supported",
     } <= check_names("intake_sessions")
     assert TABLES["intake_sessions"].c.consent_version.nullable is True
+
+
+def test_withdrawn_intakes_must_hold_no_answers():
+    assert "ck_intake_sessions_withdrawn_has_no_answers" in check_names("intake_sessions")
 
 
 def test_database_requires_a_doctor_and_time_for_approval():

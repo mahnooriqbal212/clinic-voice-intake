@@ -148,3 +148,36 @@ def test_guideline_search_numbers_must_be_positive(monkeypatch, name):
     set_env(monkeypatch, **{name: "0"})
     with pytest.raises(ValidationError, match=name):
         Settings()
+
+
+def test_language_model_defaults():
+    settings = Settings()
+    assert settings.llm_emergency_model == "groq:openai/gpt-oss-20b"
+    assert settings.llm_extraction_model == "groq:openai/gpt-oss-20b"
+    assert settings.llm_question_model == "groq:openai/gpt-oss-120b"
+    assert settings.llm_summary_model == "openai:gpt-5.4-mini"
+    assert (settings.llm_timeout_seconds, settings.llm_summary_timeout_seconds) == (8, 25)
+
+
+def test_intake_conversation_limit_defaults():
+    settings = Settings()
+    assert (settings.intake_max_patient_turns, settings.patient_max_messages) == (20, 30)
+
+
+def test_model_setting_accepts_any_known_provider(monkeypatch):
+    set_env(monkeypatch, llm_summary_model="groq:openai/gpt-oss-120b")
+    assert Settings().llm_summary_model == "groq:openai/gpt-oss-120b"
+
+
+@pytest.mark.parametrize("bad_choice", ["gpt-5.4-mini", "anthropic:some-model", "groq:", "groq: ", ":model"])
+def test_model_setting_without_a_known_provider_is_rejected(monkeypatch, bad_choice):
+    set_env(monkeypatch, llm_question_model=bad_choice)
+    with pytest.raises(ValidationError, match="llm_question_model"):
+        Settings()
+
+
+def test_model_setting_error_never_shows_the_value(monkeypatch):
+    set_env(monkeypatch, llm_question_model="anthropic:secret-looking-model")
+    with pytest.raises(ValidationError) as error:
+        Settings()
+    assert "secret-looking-model" not in str(error.value)

@@ -43,6 +43,9 @@ PATIENT_AREA = "/patient"
 MEDICAL_FIELDS = frozenset(
     {
         "transcript",
+        "agent_state",
+        "answers",
+        "emergency_detected_at",
         "content",
         "ai_draft",
         "ai_model",

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 import app.db.models  # noqa: F401  (registers every table and trigger)
+from app.agent.llm import get_chat_model
 from app.config import Settings, get_settings
 from app.db.base import Base
 from app.security.encryption import get_fernet
@@ -53,14 +54,17 @@ def use_only_fake_settings() -> None:
 use_only_fake_settings()
 
 
+CACHED_BUILDERS = (get_settings, get_fernet, get_chat_model)  # each one is built from the settings
+
+
 @pytest.fixture(autouse=True)
 def fresh_settings():
     """Make every test read the settings again, so changes in one test never leak into another."""
-    get_settings.cache_clear()
-    get_fernet.cache_clear()
+    for builder in CACHED_BUILDERS:
+        builder.cache_clear()
     yield
-    get_settings.cache_clear()
-    get_fernet.cache_clear()
+    for builder in CACHED_BUILDERS:
+        builder.cache_clear()
 
 
 @pytest.fixture

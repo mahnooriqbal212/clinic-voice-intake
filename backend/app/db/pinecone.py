@@ -20,11 +20,11 @@ from langchain_pinecone import PineconeEmbeddings, PineconeVectorStore
 from pinecone.exceptions import PineconeException
 
 from app.config import Settings, get_settings
+from app.retry import run_with_retry
 
 EMBEDDING_MODEL = "multilingual-e5-large"
 EMBEDDING_DIMENSION = 1024  # the length of every e5-large embedding; the index must match it
 METRIC = "cosine"  # similarity = the angle between two embeddings (1 = same meaning)
-RETRIES = 1  # one more try after a timeout or a network error, then give up
 
 # Failures worth one more try: time limit reached, Pinecone refused or failed, network problems
 PINECONE_ERRORS: tuple[type[Exception], ...] = (TimeoutError, PineconeException, ClientError, OSError)
@@ -78,11 +78,4 @@ async def get_vector_store() -> PineconeVectorStore:
 
 async def call_with_retry[T](make_call: Callable[[], Awaitable[T]], timeout_seconds: float) -> T:
     """Run a Pinecone call with a time limit, trying once more if it fails. Raises the last error."""
-    for attempt in range(RETRIES + 1):
-        try:
-            async with asyncio.timeout(timeout_seconds):
-                return await make_call()
-        except PINECONE_ERRORS:
-            if attempt == RETRIES:
-                raise
-    raise AssertionError("unreachable")  # the loop always returns or raises
+    return await run_with_retry(make_call, timeout_seconds, PINECONE_ERRORS)

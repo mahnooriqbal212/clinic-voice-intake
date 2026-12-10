@@ -11,3 +11,6 @@ redis==8.2.0
 langchain-core==1.9.2
 langchain-pinecone==0.2.13
 pinecone[asyncio]==7.3.0
+langchain-openai==1.8.8
+langchain-groq==1.2.1
+langgraph==1.2.25

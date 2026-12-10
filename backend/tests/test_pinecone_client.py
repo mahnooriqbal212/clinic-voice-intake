@@ -9,7 +9,6 @@ from pydantic import SecretStr
 from app.config import get_settings
 from app.db.pinecone import (
     EMBEDDING_MODEL,
-    RETRIES,
     PineconeNotConfiguredError,
     QueryEmbeddings,
     build_vector_store,
@@ -17,6 +16,7 @@ from app.db.pinecone import (
     get_vector_store,
     require_api_key,
 )
+from app.retry import RETRIES
 
 pytestmark = pytest.mark.anyio
 

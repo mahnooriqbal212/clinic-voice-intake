@@ -76,6 +76,11 @@ class IntakeSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint(
             f"language IS NULL OR language IN ({sql_list(IntakeLanguage)})", name="language_is_supported"
         ),
+        # A withdrawn intake keeps nothing the patient said: the database refuses one that still holds answers
+        CheckConstraint(
+            f"status != '{IntakeStatus.WITHDRAWN.value}' OR (transcript IS NULL AND agent_state IS NULL)",
+            name="withdrawn_has_no_answers",
+        ),
     )
 
     appointment_id: Mapped[uuid.UUID] = mapped_column(
@@ -94,6 +99,10 @@ class IntakeSession(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     language: Mapped[str | None] = mapped_column(String(LANGUAGE_CODE_MAX_LENGTH))
     # List of conversation turns, for example [{"role": "assistant", "text": "..."}, ...]
     transcript: Mapped[JSONValue | None] = mapped_column(EncryptedJSON())
+    # What the assistant has gathered so far: structured answers, search topic and question counts
+    agent_state: Mapped[JSONValue | None] = mapped_column(EncryptedJSON())
+    # When a possible emergency was first detected in a patient answer (a time only, no medical text)
+    emergency_detected_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
 
     @hybrid_property

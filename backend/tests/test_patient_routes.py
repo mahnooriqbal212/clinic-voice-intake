@@ -294,13 +294,14 @@ async def test_withdrawal_removes_answers_and_stops_the_link(client, db):
     intake, token = await add_patient_link(db)
     await give_consent_directly(db, intake)
     intake.transcript = [{"role": "patient", "text": "Sir mein dard hai"}]
+    intake.agent_state = {"answers": {"chief_complaint": "sar dard"}}
     await db.flush()
 
     response = await client.post(WITHDRAW, headers=intake_header(token))
 
     assert response.status_code == 204
     await db.refresh(intake)
-    assert (intake.status, intake.transcript) == (IntakeStatus.WITHDRAWN, None)
+    assert (intake.status, intake.transcript, intake.agent_state) == (IntakeStatus.WITHDRAWN, None, None)
     assert intake.consent_given_at is not None
     [entry] = await audit_entries(db)
     assert (entry.action, entry.actor_role, entry.target_id) == (AuditAction.CONSENT_WITHDRAWN, ActorRole.PATIENT, intake.id)

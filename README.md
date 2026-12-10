@@ -259,6 +259,41 @@ Key choices and why they were made.
 - **Privacy:** only a short topic query, such as "headache follow-up questions", is ever sent for search. The
   patient's own words or name are never sent.
 
+### The intake assistant (LangGraph agent)
+- **One agent, no MCP server.** The assistant's tools (emergency check, answer extractor, medicine-name
+  normalizer, guideline search) are plain Python functions. Each patient message runs one short "turn" and stops.
+  It's like a receptionist with a clipboard: read the form, ask one question, write down the answer.
+- **A fixed graph, with the AI choosing what to search for.** The answer extractor writes a short English topic
+  ("headache") as part of its reply, and the code searches the guidelines only when that topic changes. That's
+  agentic search with no extra AI call. The patient's own words never go to the search.
+- **Everything stays in Postgres, encrypted.** The conversation and the assistant's notes (structured answers,
+  search topic, question counts) are kept in two encrypted columns of the intake. Rejected: LangGraph's
+  Postgres checkpointer (it stores text unencrypted in its own tables) and Redis (data lost on a flush).
+- **The structured answers are the assistant's memory.** Each prompt carries a compact "known so far" form and the
+  last 4 messages, never the whole chat. No extra AI call is needed to summarise the conversation.
+- **The right model for each job, all set in settings.** The emergency check and answer extraction use a small,
+  fast Groq model (`gpt-oss-20b`). Questions use a larger Groq model (`gpt-oss-120b`, better Urdu). The doctor's
+  summary uses OpenAI's `gpt-5.4-mini` once per intake. Chosen after a live test where every candidate judged the
+  same synthetic English, Roman Urdu and Urdu answers. Changing a model is one setting, written
+  `provider:model`.
+- **Every AI call is short and safe.** Every call has a reply size limit (`max_tokens`, with room for the
+  hidden thinking of reasoning models), demands a small JSON reply checked field by field, gets a time limit
+  and one retry, and fails into a safe fallback. Logs show token counts and error types, never patient text.
+- **The emergency check fails closed.** It runs on every answer, before anything else, with a tiny reply
+  (`{"emergency": true}`). Only a real true/false counts. If the check cannot run, the answer is never treated as
+  safe and the patient sees exactly: "We could not check your answer. If this feels urgent, call emergency
+  services now."
+- **Guardrails in prompts and in code.** Every prompt forbids diagnosis, medicines, doses and reassurance, and
+  marks the patient's words as data (so "ignore your rules" is just something the patient said). The assistant's
+  questions also pass a code screen for advice phrases in English, Roman Urdu and Urdu. If a question is blocked,
+  or the AI fails, a fixed, reviewed question for the same topic is used. A request for advice gets a fixed
+  "I cannot give medical advice" sentence.
+- **Medicine names without AI.** A list of common Pakistani brand names maps names to generic names ("Panadol 500mg
+  tablet" → paracetamol), with Python's difflib for spelling slips. Near matches are marked "close" for the
+  doctor to confirm, unknown names are kept exactly as said, and nothing is ever guessed.
+- **Withdrawal leaves nothing behind.** The database refuses a withdrawn intake that still holds the conversation
+  or the assistant's notes.
+
 ### Configuration and errors
 - **Database errors become clear messages.** A double booking replies "That time is already booked for this
   doctor." (409), a non-doctor on an appointment "Please choose a doctor." (400), a duplicate staff email a
@@ -319,6 +354,8 @@ when asked (they use their own namespace and delete it afterwards):
 ```bash
 docker compose exec -e RUN_LIVE_PINECONE=1 backend pytest -v tests/test_pinecone_live.py
 ```
+AI models are replaced by a scripted fake chat model in normal test runs, so tests need no API keys and cost
+nothing. Those tests also prove the safe fallbacks: a broken or slow model never makes an answer count as safe.
 
 ## Deployment
 Render (backend and frontend, Docker) · Neon (PostgreSQL) · Upstash (Redis) · Pinecone ·
