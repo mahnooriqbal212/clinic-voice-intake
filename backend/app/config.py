@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Annotated, Self
 
 from cryptography.fernet import Fernet
-from pydantic import Field, PositiveInt, SecretStr, field_validator, model_validator
+from pydantic import Field, NonNegativeInt, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PLACEHOLDER = "change-me"  # the dummy value used in .env.example
@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     patient_max_requests: PositiveInt = 300  # requests allowed for one intake per window
     patient_ip_max_bad_links: PositiveInt = 30  # unknown or closed links allowed from one IP address per window
     patient_window_minutes: PositiveInt = 15  # the counting window for both limits above
+
+    # Hosting proxy: how many proxies add the caller's address to X-Forwarded-For (0 = no proxy, header ignored)
+    trusted_proxy_count: NonNegativeInt = 0
 
     # Databases (these URLs contain passwords, so they are secrets too)
     database_url: SecretStr

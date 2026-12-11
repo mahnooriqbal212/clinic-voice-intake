@@ -43,7 +43,9 @@ services:
       - key: LANGSMITH_PROJECT
         value: clinic-voice-intake-production
       - key: FORWARDED_ALLOW_IPS
-        value: "*"              # only Render's proxy can reach the service; see the client-IP notes in README
+        value: "*"              # lets uvicorn read the https scheme from Render's proxy
+      - key: TRUSTED_PROXY_COUNT
+        value: "1"              # Render's proxy adds the caller's address as the last X-Forwarded-For entry
 
   # The Streamlit app, near patients and staff (Singapore)
   - type: web

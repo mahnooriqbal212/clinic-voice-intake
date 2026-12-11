@@ -14,6 +14,7 @@ from app.db.redis import close_redis, register_redis_error_handler
 from app.db.session import close_engine
 from app.errors import register_error_handlers
 from app.routers import admin, auth, doctor, health, patient, reception
+from app.security.client_address import TrustedProxyClientMiddleware
 from app.security.patient_access import INTAKE_TOKEN_HEADER
 
 # Load settings now, so a missing one stops the app at startup and not in the middle of a request
@@ -41,6 +42,9 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", INTAKE_TOKEN_HEADER],
 )
+
+# Per-IP limits must see the address our hosting proxy wrote, not one the caller made up
+app.add_middleware(TrustedProxyClientMiddleware, proxy_count=settings.trusted_proxy_count)
 
 app.include_router(health.router)
 app.include_router(auth.router)

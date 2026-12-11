@@ -21,8 +21,8 @@ UNKNOWN_CLIENT = "unknown"
 def client_ip(request: Request) -> str:
     """The caller's IP address, used as the "who" in per-IP limits.
 
-    Behind a hosting proxy, uvicorn replaces request.client with the address from X-Forwarded-For, but only
-    for proxies listed in FORWARDED_ALLOW_IPS, so a caller cannot fake it by sending the header themselves.
+    Behind a hosting proxy, TrustedProxyClientMiddleware has already replaced request.client with the address
+    the proxy wrote (TRUSTED_PROXY_COUNT), so a caller cannot fake it by sending X-Forwarded-For themselves.
     """
     return request.client.host if request.client else UNKNOWN_CLIENT
 

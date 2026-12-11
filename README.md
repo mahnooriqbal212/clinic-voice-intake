@@ -525,8 +525,12 @@ Key choices and why they were made.
 - **Redis never throws keys away** ("eviction" off), because a deleted logout entry or login lock would be a security hole.
 - **Production guidelines loaded once from the developer's machine** into their own Pinecone namespace, so development
   experiments never touch production.
-- **Real caller addresses behind Render's proxy.** A small piece of code reads the address that Render's proxy added. A
-  caller cannot fake that one, unlike the first address in the forwarding header.
+- **Real caller addresses behind Render's proxy.** A live test proved the gap: a call carrying a made-up
+  `X-Forwarded-For: 203.0.113.9` appeared in Render's log as coming from 203.0.113.9, because Render keeps what the caller
+  sent and adds the real address at the end, while uvicorn trusted the first entry. Anyone calling the API directly
+  could have picked a new address for every login guess and slipped past the per-IP limit. A small middleware now reads
+  the entry Render's proxy wrote (the last one; `TRUSTED_PROXY_COUNT=1` on Render, 0 locally where there is no proxy)
+  and puts it on the request itself, so the per-IP limits and the access log see the same, real address.
 - **Tests decide every deploy.** GitHub Actions runs all backend tests (with throwaway Postgres and Redis containers) and
   all frontend tests on every push. Render deploys a commit only "after CI checks pass". No keys or secrets are stored in
   GitHub, and the live AI tests stay switched off there.
